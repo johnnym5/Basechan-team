@@ -37,6 +37,7 @@ import { AppShellContainer } from './shell/AppShellContainer';
 import { SidebarDock } from './shell/SidebarDock';
 import { GlobalCommandPalette } from './GlobalCommandPalette';
 import { GlobalBroadcastTicker } from './GlobalBroadcastTicker';
+import { OfflineStatusBanner } from './OfflineStatusBanner';
 
 export function MainAppLayout({ children }: { children: React.ReactNode }) {
   const { user, isUserLoading } = useUser();
@@ -95,6 +96,13 @@ export function MainAppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setToday(format(new Date(), 'yyyy-MM-dd'));
     setMounted(true);
+
+    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((reg) => console.log('[PWA] Service Worker registered with scope:', reg.scope))
+        .catch((err) => console.warn('[PWA] Service Worker registration failed:', err));
+    }
   }, []);
 
   const userProfileRef = useMemoFirebase(() => {
@@ -353,6 +361,7 @@ export function MainAppLayout({ children }: { children: React.ReactNode }) {
 
         {/* Main Content Viewport Container */}
         <div className="flex-1 flex flex-col min-w-0 h-full bg-secondary/10 overflow-x-hidden md:overflow-hidden">
+          <OfflineStatusBanner />
           <GlobalBroadcastTicker broadcasts={announcements || []} userProfile={stableProfile} />
           <AppHeader
               userProfile={stableProfile}

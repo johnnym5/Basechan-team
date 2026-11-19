@@ -15,8 +15,10 @@ import {
     AlertTriangle,
     Hourglass,
     MonitorPlay,
-    Lock
+    Lock,
+    WifiOff
 } from 'lucide-react';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import type { UserProfile, Attendance, SystemConfig, AttendanceLocation, Permissions } from '@/lib/types';
 import { useFirestore, useCollection, useMemoFirebase, errorEmitter } from '@/firebase';
 import { collection, query, where, limit, orderBy } from 'firebase/firestore';
@@ -54,6 +56,7 @@ const STANDARD_SHIFT_SECONDS = 28800; // 8 hours
 export function ClockControl({ userProfile, permissions, systemConfig, className }: ClockControlProps) {
     const firestore = useFirestore();
     const { toast } = useToast();
+    const { isOnline } = useOnlineStatus();
     const { isMobile: isDeviceMobile } = useDeviceTrust();
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [shiftDuration, setShiftDuration] = useState('00:00:00');
@@ -338,9 +341,16 @@ export function ClockControl({ userProfile, permissions, systemConfig, className
         <Card className={cn("bg-card border border-border shadow-sm rounded-2xl flex flex-col items-center justify-center text-center relative overflow-hidden h-full p-8", className)}>
             <CardContent className="p-0 w-full flex flex-col items-center justify-center">
                 {isOnBreak && <div className="absolute top-0 left-0 w-full h-1.5 bg-amber-500 animate-pulse" />}
-                <div className="mb-6 flex items-center gap-2 text-muted-foreground uppercase tracking-[0.3em] text-[10px] font-black opacity-60">
-                    <Clock className="w-4 h-4" />
-                    {isClockedIn ? (isOnBreak ? 'Resting Phase' : 'Active Duty') : 'Ready for Duty'}
+                <div className="mb-6 flex flex-wrap items-center justify-center gap-2 text-muted-foreground uppercase tracking-[0.3em] text-[10px] font-black opacity-60">
+                    <div className="flex items-center gap-2">
+                        <Clock className="w-4 h-4" />
+                        {isClockedIn ? (isOnBreak ? 'Resting Phase' : 'Active Duty') : 'Ready for Duty'}
+                    </div>
+                    {!isOnline && (
+                        <span className="flex items-center gap-1 text-[9px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full lowercase tracking-normal">
+                            <WifiOff className="w-3 h-3 text-amber-400" /> offline mode
+                        </span>
+                    )}
                 </div>
 
                 <div className="flex flex-col items-center gap-2 mb-6">
@@ -406,7 +416,7 @@ export function ClockControl({ userProfile, permissions, systemConfig, className
                                 onClick={() => handleClockIn()}
                                 disabled={isSubmitting || !permissions?.canClockIn}
                             >
-                                {isSubmitting ? <Loader2 className="animate-spin" /> : <><MonitorPlay className="mr-2 h-6 w-6" /> Start Working</>}
+                                {isSubmitting ? <Loader2 className="animate-spin" /> : <><MonitorPlay className="mr-2 h-6 w-6" /> {isOnline ? 'Start Working' : 'Clock In (Offline)'}</>}
                             </Button>
                             {!permissions?.canClockIn && (
                                 <p className="text-center text-[10px] text-rose-500 font-bold uppercase tracking-wider bg-rose-500/10 p-2 rounded-xl border border-amber-500/20">

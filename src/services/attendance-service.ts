@@ -42,15 +42,19 @@ export const attendanceService = {
       nearestBranchName = geofenceRes.nearestBranch || branchName || null;
     }
 
+    const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
     const isExempt = ['SUPERADMIN', 'ORG_ADMIN', 'MANAGING_DIRECTOR', 'HR_MANAGER'].includes(user.role) || (user as any).canBypassGeofence === true;
     const status = isWithinGeofence || isExempt ? 'APPROVED' : 'PENDING';
     const remarks: AttendanceRemark[] = [];
 
+    if (isOffline) {
+      remarks.push('OFFLINE_PUNCH');
+    }
     if (!isWithinGeofence && !isExempt) {
-      remarks.push('GEOFENCE_BYPASS_ATTEMPT' as AttendanceRemark);
+      remarks.push('GEOFENCE_BYPASS_ATTEMPT');
     }
     if (lateReason) {
-      remarks.push('LATE' as AttendanceRemark);
+      remarks.push('LATE');
     }
 
     const attRef = doc(db, 'attendance', deterministicId);

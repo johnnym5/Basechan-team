@@ -211,7 +211,7 @@ export interface UserProfile {
 
 export type AttendanceStatus = "PENDING" | "APPROVED" | "REJECTED";
 export type AttendanceLocation = "OFFICE" | "REMOTE";
-export type AttendanceRemark = 'EARLY' | 'LATE' | 'OVERTIME' | 'UNDERTIME' | 'FORCED_CLOCKOUT_BY_ADMIN' | 'AUTO_CLOCKED_OUT';
+export type AttendanceRemark = 'EARLY' | 'LATE' | 'OVERTIME' | 'UNDERTIME' | 'FORCED_CLOCKOUT_BY_ADMIN' | 'AUTO_CLOCKED_OUT' | 'OFFLINE_PUNCH' | 'GEOFENCE_BYPASS_ATTEMPT';
 
 export type OperationalStatus = 'ON_TIME' | 'LATE' | 'ABSENT' | 'HOLIDAY' | 'ON_LEAVE' | 'WEEKEND' | 'PENDING';
 

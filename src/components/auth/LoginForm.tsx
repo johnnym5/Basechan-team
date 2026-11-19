@@ -164,9 +164,9 @@ export function LoginForm() {
         if (rawData.mergedInto) {
           targetDocRef = doc(firestore, 'users', rawData.mergedInto);
           const pSnap = await getDoc(targetDocRef);
-          userData = pSnap.exists() ? ({ id: rawData.mergedInto, ...pSnap.data() } as UserProfile) : ({ id: authUid, ...rawData } as UserProfile);
+          userData = pSnap.exists() ? ({ ...pSnap.data(), id: rawData.mergedInto } as UserProfile) : ({ ...rawData, id: authUid } as UserProfile);
         } else {
-          userData = { id: authUid, ...rawData } as UserProfile;
+          userData = { ...rawData, id: authUid } as UserProfile;
         }
 
         // Check active session conflict

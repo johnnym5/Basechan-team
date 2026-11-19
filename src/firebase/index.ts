@@ -7,6 +7,8 @@ import {
   initializeFirestore, 
   Firestore,
   memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   getFirestore
 } from 'firebase/firestore';
 import { getStorage, FirebaseStorage } from 'firebase/storage';
@@ -57,11 +59,17 @@ export function initializeFirebase() {
   if (!globalThis._firestore) {
     try {
         globalThis._firestore = initializeFirestore(app, {
-            localCache: memoryLocalCache(),
+            localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
         });
     } catch (e) {
-        // If already initialized (e.g. by another library), retrieve the instance
-        globalThis._firestore = getFirestore(app);
+        try {
+            globalThis._firestore = initializeFirestore(app, {
+                localCache: memoryLocalCache(),
+            });
+        } catch (err) {
+            // If already initialized (e.g. by another library), retrieve the instance
+            globalThis._firestore = getFirestore(app);
+        }
     }
   }
 

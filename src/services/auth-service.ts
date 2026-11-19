@@ -67,7 +67,7 @@ export const authService = {
           }
         }
 
-        userData = { id: authUid, ...rawData } as UserProfile;
+        userData = { ...rawData, id: authUid } as UserProfile;
         await updateDoc(directDocRef, {
           status: 'ONLINE',
           lastSeen: new Date().toISOString(),

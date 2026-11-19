@@ -1,14 +1,74 @@
-
 // Basechan Staff PWA Service Worker
-const CACHE_NAME = 'basechan-cache-v1';
+const CACHE_NAME = 'basechan-shell-v2';
 const BRIEFING_CACHE = 'morning-briefing-v1';
 
+const STATIC_ASSETS = [
+  '/',
+  '/favicon.png',
+  '/manifest.json'
+];
+
 self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => {
+      return cache.addAll(STATIC_ASSETS);
+    })
+  );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(clients.claim());
+  event.waitUntil(
+    caches.keys().then((cacheNames) => {
+      return Promise.all(
+        cacheNames
+          .filter((name) => name !== CACHE_NAME && name !== BRIEFING_CACHE)
+          .map((name) => caches.delete(name))
+      );
+    }).then(() => self.clients.claim())
+  );
+});
+
+// Network-First strategy with Cache Fallback for navigation and static resources
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+
+  // Exclude Firebase API endpoints and WebSockets/gRPC calls from SW fetch interception
+  if (
+    url.hostname.includes('googleapis.com') ||
+    url.hostname.includes('firebase') ||
+    url.hostname.includes('firestore') ||
+    event.request.method !== 'GET'
+  ) {
+    return;
+  }
+
+  event.respondWith(
+    fetch(event.request)
+      .then((networkResponse) => {
+        if (
+          networkResponse &&
+          networkResponse.status === 200 &&
+          networkResponse.type === 'basic'
+        ) {
+          const responseToCache = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(event.request, responseToCache);
+          });
+        }
+        return networkResponse;
+      })
+      .catch(async () => {
+        const cachedResponse = await caches.match(event.request);
+        if (cachedResponse) {
+          return cachedResponse;
+        }
+        if (event.request.mode === 'navigate') {
+          return caches.match('/');
+        }
+        return new Response('Offline', { status: 503, statusText: 'Offline' });
+      })
+  );
 });
 
 // Interactive Notification Logic
@@ -18,7 +78,6 @@ self.addEventListener('notificationclick', (event) => {
 
   notification.close();
 
-  // Focus or Open App Window
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       let client = clientList.find((c) => c.visibilityState === 'visible') || clientList[0];
@@ -49,11 +108,8 @@ self.addEventListener('periodicsync', (event) => {
 
 async function preloadDebriefData() {
   const cache = await caches.open(BRIEFING_CACHE);
-  // In a production app, we would fetch specific API endpoints here
-  // For now, we ensure the shell and key assets are ready
   return cache.addAll([
     '/',
-    '/globals.css',
-    '/favicon.ico'
+    '/favicon.png'
   ]);
 }
