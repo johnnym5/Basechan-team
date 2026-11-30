@@ -12,7 +12,7 @@ import type {
   PersonalInsightSummary,
   WeeklyWinHighlight,
 } from "@/types/insights";
-import { differenceInMinutes, parseISO, isWithinInterval, startOfDay, subDays, format, startOfWeek, isAfter } from "date-fns";
+import { differenceInMinutes, parseISO, isWithinInterval, startOfDay, subDays, format, startOfWeek, isAfter, eachDayOfInterval, startOfMonth, endOfMonth, endOfWeek, isWeekend } from "date-fns";
 
 export interface Insight {
   id: string;
@@ -1210,4 +1210,509 @@ export class InsightEngine {
 
     return directives;
   }
+
+  /**
+   * Generates an interactive, scrollable narrative report for Day, Week, or Month.
+   */
+  public static generatePersonalNarrative(params: {
+    userProfile: UserProfile;
+    attendance: Attendance[];
+    tasks: Task[];
+    reports: DailyReport[];
+    leaveRequests: LeaveRequest[];
+    cycle: 'DAY' | 'WEEK' | 'MONTH';
+    referenceDate?: Date;
+  }): PersonalNarrativeReport {
+    const { userProfile, attendance, tasks, reports, leaveRequests, cycle, referenceDate = new Date() } = params;
+    const today = startOfDay(new Date());
+    const userAtt = attendance.filter(a => a.userId === userProfile.id);
+    const userReports = reports.filter(r => r.userId === userProfile.id);
+    const userTasks = tasks.filter(t => t.assignedTo === userProfile.id);
+    const userLeaves = leaveRequests.filter(l => l.userId === userProfile.id && l.status === 'APPROVED');
+
+    let start: Date;
+    let end: Date;
+    let periodLabel: string;
+
+    if (cycle === 'DAY') {
+      start = startOfDay(referenceDate);
+      end = start;
+      periodLabel = format(referenceDate, 'EEEE, MMM d, yyyy');
+    } else if (cycle === 'WEEK') {
+      start = startOfWeek(referenceDate, { weekStartsOn: 1 });
+      end = endOfWeek(referenceDate, { weekStartsOn: 1 });
+      periodLabel = `Week of ${format(start, 'MMM d')} – ${format(end, 'MMM d, yyyy')}`;
+    } else {
+      start = startOfMonth(referenceDate);
+      end = endOfMonth(referenceDate);
+      periodLabel = format(referenceDate, 'MMMM yyyy');
+    }
+
+    const allDaysInRange = eachDayOfInterval({ start, end });
+    const days: NarrativeDayItem[] = [];
+
+    for (const d of allDaysInRange) {
+      const dateStr = format(d, 'yyyy-MM-dd');
+      const isFuture = isAfter(startOfDay(d), today);
+      if (isFuture && cycle !== 'DAY') continue;
+
+      if (isWeekend(d)) {
+        // Only include weekend if they actually clocked in
+        const weekendAtt = userAtt.find(a => a.date === dateStr);
+        if (!weekendAtt) continue;
+      }
+
+      const dayAtts = userAtt.filter(a => a.date === dateStr);
+      const dayReport = userReports.find(r => r.reportDate === dateStr || (r.createdAt && format(parseISO(r.createdAt), 'yyyy-MM-dd') === dateStr));
+      const dayTasks = userTasks.filter(t => t.status === 'ARCHIVED' && t.updatedAt && format(parseISO(t.updatedAt), 'yyyy-MM-dd') === dateStr);
+      const onLeave = userLeaves.some(l => {
+        try {
+          return isWithinInterval(startOfDay(d), { start: startOfDay(parseISO(l.startDate)), end: startOfDay(parseISO(l.endDate)) });
+        } catch {
+          return false;
+        }
+      });
+
+      if (dayAtts.length > 0) {
+        const primary = dayAtts[0];
+        const clockInDate = parseISO(primary.clockIn);
+        const clockInTime = format(clockInDate, 'HH:mm');
+        const clockOutTime = primary.clockOut ? format(parseISO(primary.clockOut), 'HH:mm') : undefined;
+
+        // Expected start: 09:00 AM
+        const expectedStart = new Date(clockInDate);
+        expectedStart.setHours(9, 15, 0, 0);
+        const diffMins = differenceInMinutes(clockInDate, expectedStart);
+
+        const isLate = primary.remarks?.includes('LATE' as any) || diffMins > 15;
+        const isEarly = !isLate && diffMins <= -10;
+
+        let workMinutes = 0;
+        dayAtts.forEach(a => {
+          if (a.duration) workMinutes += Math.round(a.duration / 60);
+          else if (a.clockIn && a.clockOut) workMinutes += Math.max(0, differenceInMinutes(parseISO(a.clockOut), parseISO(a.clockIn)));
+          else if (a.clockIn) workMinutes += Math.max(0, differenceInMinutes(new Date(), parseISO(a.clockIn)));
+        });
+
+        days.push({
+          date: dateStr,
+          label: format(d, 'EEE, MMM d'),
+          status: isLate ? 'LATE' : isEarly ? 'EARLY' : 'ON_TIME',
+          clockInTime,
+          clockOutTime,
+          minutesLate: isLate ? Math.max(1, diffMins) : undefined,
+          minutesEarly: isEarly ? Math.abs(diffMins) : undefined,
+          workMinutes,
+          reportFiled: !!dayReport,
+          tasksCompleted: dayTasks.length,
+          note: isLate ? `Clocked in at ${clockInTime} (${Math.max(1, diffMins)}m late)` : isEarly ? `Clocked in early at ${clockInTime}` : `Clocked in on time at ${clockInTime}`,
+        });
+      } else if (onLeave) {
+        days.push({
+          date: dateStr,
+          label: format(d, 'EEE, MMM d'),
+          status: 'LEAVE',
+          workMinutes: 0,
+          reportFiled: !!dayReport,
+          tasksCompleted: dayTasks.length,
+          note: 'Approved leave',
+        });
+      } else if (!isWeekend(d) && !isFuture) {
+        days.push({
+          date: dateStr,
+          label: format(d, 'EEE, MMM d'),
+          status: 'ABSENT',
+          workMinutes: 0,
+          reportFiled: !!dayReport,
+          tasksCompleted: dayTasks.length,
+          note: 'Absent without recorded leave',
+        });
+      }
+    }
+
+    const attended = days.filter(d => d.status === 'ON_TIME' || d.status === 'EARLY' || d.status === 'LATE');
+    const late = days.filter(d => d.status === 'LATE');
+    const early = days.filter(d => d.status === 'EARLY');
+    const leave = days.filter(d => d.status === 'LEAVE');
+    const absent = days.filter(d => d.status === 'ABSENT');
+    const workingDays = days.length;
+
+    const paragraphs: NarrativeSegment[][] = [];
+    const patterns: { id: string; text: string; tone: 'emerald' | 'amber' | 'rose' | 'blue'; filterDates?: string[] }[] = [];
+
+    if (cycle === 'DAY') {
+      const todayItem = days[0];
+      if (!todayItem) {
+        paragraphs.push([{ text: `No shift activity recorded for ${periodLabel}.` }]);
+      } else if (todayItem.status === 'LEAVE') {
+        paragraphs.push([
+          { text: `On ${todayItem.label}, you were on ` },
+          { text: `approved leave`, highlightType: 'LEAVE', filterDates: [todayItem.date], badgeTone: 'blue' },
+          { text: `.` }
+        ]);
+      } else if (todayItem.status === 'ABSENT') {
+        paragraphs.push([
+          { text: `On ${todayItem.label}, you were ` },
+          { text: `absent without a recorded leave`, highlightType: 'ABSENT', filterDates: [todayItem.date], badgeTone: 'rose' },
+          { text: `.` }
+        ]);
+      } else {
+        const hrs = (todayItem.workMinutes / 60).toFixed(1);
+        paragraphs.push([
+          { text: `On ${todayItem.label}, you clocked in at ` },
+          {
+            text: `${todayItem.clockInTime} (${todayItem.status === 'LATE' ? `${todayItem.minutesLate}m late` : todayItem.status === 'EARLY' ? `${todayItem.minutesEarly}m early` : 'on time'})`,
+            highlightType: todayItem.status === 'LATE' ? 'LATE' : todayItem.status === 'EARLY' ? 'EARLY' : 'ATTENDED',
+            filterDates: [todayItem.date],
+            badgeTone: todayItem.status === 'LATE' ? 'amber' : 'emerald',
+          },
+          { text: ` and logged ` },
+          { text: `${hrs} hrs`, highlightType: 'ATTENDED', filterDates: [todayItem.date], badgeTone: 'blue' },
+          { text: `. Daily report: ${todayItem.reportFiled ? 'Filed ✓' : 'Not filed yet'}.` }
+        ]);
+      }
+    } else if (cycle === 'WEEK') {
+      paragraphs.push([
+        { text: `This week (${format(start, 'MMM d')} – ${format(end, 'MMM d')}), you came to work ` },
+        { text: `${attended.length} out of ${workingDays} working days`, highlightType: 'ATTENDED', filterDates: attended.map(d => d.date), badgeTone: 'emerald' },
+        { text: `.` }
+      ]);
+
+      if (late.length > 0 || early.length > 0) {
+        const segs: NarrativeSegment[] = [];
+        if (late.length > 0) {
+          segs.push({ text: `You were ` });
+          segs.push({ text: `late ${late.length} ${late.length === 1 ? 'time' : 'times'}`, highlightType: 'LATE', filterDates: late.map(d => d.date), badgeTone: 'amber' });
+        }
+        if (early.length > 0) {
+          segs.push({ text: late.length > 0 ? ` and ` : `You ` });
+          segs.push({ text: `clocked in early ${early.length} ${early.length === 1 ? 'time' : 'times'}`, highlightType: 'EARLY', filterDates: early.map(d => d.date), badgeTone: 'emerald' });
+        }
+        segs.push({ text: `.` });
+        paragraphs.push(segs);
+      }
+
+      if (leave.length > 0 || absent.length > 0) {
+        const segs: NarrativeSegment[] = [];
+        if (leave.length > 0) {
+          segs.push({ text: `You had ` });
+          segs.push({ text: `${leave.length} ${leave.length === 1 ? 'day' : 'days'} of approved leave`, highlightType: 'LEAVE', filterDates: leave.map(d => d.date), badgeTone: 'blue' });
+        }
+        if (absent.length > 0) {
+          segs.push({ text: leave.length > 0 ? ` and ` : `You were ` });
+          segs.push({ text: `absent ${absent.length} ${absent.length === 1 ? 'day' : 'days'} without reason`, highlightType: 'ABSENT', filterDates: absent.map(d => d.date), badgeTone: 'rose' });
+        }
+        segs.push({ text: `.` });
+        paragraphs.push(segs);
+      }
+    } else {
+      // MONTH
+      const monthName = format(referenceDate, 'MMMM');
+      paragraphs.push([
+        { text: `In the month of ${monthName}, you came to work ` },
+        { text: `${attended.length} days out of ${workingDays} total working days`, highlightType: 'ATTENDED', filterDates: attended.map(d => d.date), badgeTone: 'emerald' },
+        { text: `.` }
+      ]);
+
+      if (late.length > 0) {
+        paragraphs.push([
+          { text: `You were ` },
+          { text: `late ${late.length} ${late.length === 1 ? 'time' : 'times'}`, highlightType: 'LATE', filterDates: late.map(d => d.date), badgeTone: 'amber' },
+          { text: ` out of the ${attended.length} days attended.` }
+        ]);
+      }
+
+      // Weekly breakdown inside month
+      const weekBuckets = new Map<number, NarrativeDayItem[]>();
+      days.forEach(d => {
+        const dayOfMonth = parseISO(d.date).getDate();
+        const weekNum = Math.ceil(dayOfMonth / 7);
+        const list = weekBuckets.get(weekNum) || [];
+        list.push(d);
+        weekBuckets.set(weekNum, list);
+      });
+
+      const weekSegs: NarrativeSegment[] = [{ text: `Weekly breakdown: ` }];
+      const weekEntries = Array.from(weekBuckets.entries()).sort((a, b) => a[0] - b[0]);
+      weekEntries.forEach(([wNum, wDays], idx) => {
+        const wAtt = wDays.filter(x => x.status === 'ON_TIME' || x.status === 'EARLY' || x.status === 'LATE');
+        const wMissed = wDays.filter(x => x.status === 'ABSENT' || x.status === 'LEAVE');
+        const ordinal = wNum === 1 ? '1st' : wNum === 2 ? '2nd' : wNum === 3 ? '3rd' : `${wNum}th`;
+        weekSegs.push({
+          text: `${ordinal} week: ${wAtt.length} attended${wMissed.length > 0 ? `, ${wMissed.length} missed` : ''}`,
+          highlightType: `WEEK_${wNum}` as any,
+          filterDates: wDays.map(x => x.date),
+          badgeTone: wMissed.length > 0 ? 'amber' : 'emerald',
+        });
+        if (idx < weekEntries.length - 1) weekSegs.push({ text: ` • ` });
+      });
+      weekSegs.push({ text: `.` });
+      if (weekEntries.length > 0) paragraphs.push(weekSegs);
+
+      if (leave.length > 0 || absent.length > 0) {
+        const segs: NarrativeSegment[] = [];
+        if (leave.length > 0) {
+          segs.push({ text: `You applied for ` });
+          segs.push({ text: `leave for ${leave.length} ${leave.length === 1 ? 'day' : 'days'}`, highlightType: 'LEAVE', filterDates: leave.map(d => d.date), badgeTone: 'blue' });
+          segs.push({ text: ` this month` });
+        }
+        if (absent.length > 0) {
+          segs.push({ text: leave.length > 0 ? `, and were ` : `You were ` });
+          segs.push({ text: `absent ${absent.length} ${absent.length === 1 ? 'day' : 'days'} without reason`, highlightType: 'ABSENT', filterDates: absent.map(d => d.date), badgeTone: 'rose' });
+        }
+        segs.push({ text: `.` });
+        paragraphs.push(segs);
+      }
+    }
+
+    // Pattern recognition
+    if (late.length >= 2) {
+      const dayCounts: Record<string, string[]> = {};
+      late.forEach(d => {
+        const dayName = format(parseISO(d.date), 'EEEE');
+        dayCounts[dayName] = dayCounts[dayName] || [];
+        dayCounts[dayName].push(d.date);
+      });
+      const topLateDay = Object.entries(dayCounts).sort((a, b) => b[1].length - a[1].length)[0];
+      if (topLateDay && topLateDay[1].length >= 2) {
+        patterns.push({
+          id: 'pat-late-day',
+          text: `Most late arrivals (${topLateDay[1].length} of ${late.length}) happen on ${topLateDay[0]}s.`,
+          tone: 'amber',
+          filterDates: topLateDay[1],
+        });
+      }
+    }
+
+    if (absent.length === 0 && workingDays >= 3 && attended.length > 0) {
+      patterns.push({
+        id: 'pat-zero-absent',
+        text: `Zero unexcused absences across all ${workingDays} working days in this period.`,
+        tone: 'emerald',
+        filterDates: attended.map(d => d.date),
+      });
+    }
+
+    if (early.length >= 3) {
+      patterns.push({
+        id: 'pat-early-bird',
+        text: `Consistent early bird: clocked in early ${early.length} times.`,
+        tone: 'emerald',
+        filterDates: early.map(d => d.date),
+      });
+    }
+
+    const reportsFiledCount = attended.filter(d => d.reportFiled).length;
+    if (attended.length >= 2 && reportsFiledCount < attended.length) {
+      patterns.push({
+        id: 'pat-reports-gap',
+        text: `Daily reports filed on ${reportsFiledCount} of ${attended.length} attended shifts.`,
+        tone: 'blue',
+        filterDates: attended.filter(d => !d.reportFiled).map(d => d.date),
+      });
+    }
+
+    return {
+      cycle,
+      periodLabel,
+      paragraphs,
+      patterns,
+      days,
+      stats: {
+        workingDays,
+        attendedDays: attended.length,
+        lateDays: late.length,
+        earlyDays: early.length,
+        leaveDays: leave.length,
+        absentDays: absent.length,
+      },
+    };
+  }
+
+  /**
+   * Generates Group / Team Insights for Admins with "View Staff" CTAs.
+   */
+  public static generateGroupInsights(params: {
+    staffList: UserProfile[];
+    attendance: Attendance[];
+    tasks: Task[];
+    reports: DailyReport[];
+    leaveRequests: LeaveRequest[];
+    cycle: 'DAY' | 'WEEK' | 'MONTH';
+    referenceDate?: Date;
+  }): GroupInsightItem[] {
+    const { staffList, attendance, tasks, reports, leaveRequests, cycle, referenceDate = new Date() } = params;
+    const activeStaff = staffList.filter(u => u.status !== 'DISABLED' && u.status !== 'TERMINATED' && !u.isArchived && !u.mergedInto);
+
+    const narratives = activeStaff.map(user => ({
+      user,
+      narrative: this.generatePersonalNarrative({
+        userProfile: user,
+        attendance,
+        tasks,
+        reports,
+        leaveRequests,
+        cycle,
+        referenceDate,
+      }),
+    }));
+
+    const items: GroupInsightItem[] = [];
+    const periodWord = cycle === 'DAY' ? 'today' : cycle === 'WEEK' ? 'this week' : 'this month';
+
+    // 1. Late arrivals
+    const lateThreshold = cycle === 'MONTH' ? 2 : 1;
+    const lateStaff = narratives.filter(n => n.narrative.stats.lateDays >= lateThreshold);
+    if (lateStaff.length > 0) {
+      items.push({
+        id: `grp-late-${cycle}`,
+        cycle,
+        text: cycle === 'MONTH'
+          ? `${lateStaff.length} ${lateStaff.length === 1 ? 'staff' : 'staffs'} came late constantly this month.`
+          : `${lateStaff.length} ${lateStaff.length === 1 ? 'staff' : 'staffs'} came late ${periodWord}.`,
+        tone: 'amber',
+        ctaLabel: 'View Staff',
+        matchedStaff: lateStaff.map(n => ({
+          user: n.user,
+          detail: `Late ${n.narrative.stats.lateDays} ${n.narrative.stats.lateDays === 1 ? 'time' : 'times'}`,
+          narrative: n.narrative,
+        })),
+      });
+    }
+
+    // 2. Absences
+    const absentStaff = narratives.filter(n => n.narrative.stats.absentDays > 0);
+    if (absentStaff.length > 0) {
+      const totalMissed = absentStaff.reduce((acc, n) => acc + n.narrative.stats.absentDays, 0);
+      items.push({
+        id: `grp-absent-${cycle}`,
+        cycle,
+        text: cycle === 'DAY'
+          ? `${absentStaff.length} ${absentStaff.length === 1 ? 'staff was' : 'staffs were'} absent today.`
+          : `${absentStaff.length} ${absentStaff.length === 1 ? 'staff' : 'staffs'} missed a total of ${totalMissed} ${totalMissed === 1 ? 'day' : 'days'} ${periodWord}.`,
+        tone: 'rose',
+        ctaLabel: 'View Staff',
+        matchedStaff: absentStaff.map(n => ({
+          user: n.user,
+          detail: `Absent ${n.narrative.stats.absentDays} ${n.narrative.stats.absentDays === 1 ? 'day' : 'days'}`,
+          narrative: n.narrative,
+        })),
+      });
+    }
+
+    // 3. Perfect attendance (Week / Month)
+    if (cycle !== 'DAY') {
+      const perfectStaff = narratives.filter(n => n.narrative.stats.workingDays > 0 && n.narrative.stats.absentDays === 0 && n.narrative.stats.attendedDays > 0);
+      if (perfectStaff.length > 0) {
+        items.push({
+          id: `grp-perfect-${cycle}`,
+          cycle,
+          text: `${perfectStaff.length} ${perfectStaff.length === 1 ? 'staff' : 'staffs'} didn't miss a single day ${periodWord}.`,
+          tone: 'emerald',
+          ctaLabel: 'View Staff',
+          matchedStaff: perfectStaff.map(n => ({
+            user: n.user,
+            detail: `${n.narrative.stats.attendedDays}/${n.narrative.stats.workingDays} days attended`,
+            narrative: n.narrative,
+          })),
+        });
+      }
+    }
+
+    // 4. Early clock-ins
+    const earlyStaff = narratives.filter(n => n.narrative.stats.earlyDays > 0);
+    if (earlyStaff.length > 0) {
+      items.push({
+        id: `grp-early-${cycle}`,
+        cycle,
+        text: `${earlyStaff.length} ${earlyStaff.length === 1 ? 'staff' : 'staffs'} clocked in early ${periodWord}.`,
+        tone: 'blue',
+        ctaLabel: 'View Staff',
+        matchedStaff: earlyStaff.map(n => ({
+          user: n.user,
+          detail: `Early ${n.narrative.stats.earlyDays} ${n.narrative.stats.earlyDays === 1 ? 'time' : 'times'}`,
+          narrative: n.narrative,
+        })),
+      });
+    }
+
+    // 5. Most Punctual Staff
+    const punctualCandidates = narratives
+      .filter(n => n.narrative.stats.attendedDays > 0)
+      .sort((a, b) => {
+        const scoreA = a.narrative.stats.earlyDays * 2 + (a.narrative.stats.attendedDays - a.narrative.stats.lateDays);
+        const scoreB = b.narrative.stats.earlyDays * 2 + (b.narrative.stats.attendedDays - b.narrative.stats.lateDays);
+        return scoreB - scoreA;
+      });
+    if (punctualCandidates.length > 0) {
+      const top = punctualCandidates[0];
+      items.push({
+        id: `grp-punctual-${cycle}`,
+        cycle,
+        text: `Most punctual ${periodWord}: ${top.user.fullName} (${top.narrative.stats.attendedDays} shifts, ${top.narrative.stats.lateDays} late).`,
+        tone: 'purple',
+        ctaLabel: 'View Most Punctual',
+        matchedStaff: punctualCandidates.slice(0, 3).map(n => ({
+          user: n.user,
+          detail: `${n.narrative.stats.earlyDays} early • ${n.narrative.stats.lateDays} late`,
+          narrative: n.narrative,
+        })),
+      });
+    }
+
+    return items;
+  }
+}
+
+export type NarrativeCycle = 'DAY' | 'WEEK' | 'MONTH';
+export type DayStatus = 'ON_TIME' | 'EARLY' | 'LATE' | 'LEAVE' | 'ABSENT' | 'WEEKEND';
+
+export interface NarrativeDayItem {
+  date: string;
+  label: string;
+  status: DayStatus;
+  clockInTime?: string;
+  clockOutTime?: string;
+  minutesLate?: number;
+  minutesEarly?: number;
+  workMinutes: number;
+  reportFiled: boolean;
+  tasksCompleted: number;
+  note?: string;
+}
+
+export interface NarrativeSegment {
+  text: string;
+  highlightType?: 'ATTENDED' | 'LATE' | 'EARLY' | 'LEAVE' | 'ABSENT' | 'WEEK_1' | 'WEEK_2' | 'WEEK_3' | 'WEEK_4' | 'WEEK_5' | 'PATTERN' | 'ALL';
+  filterDates?: string[];
+  badgeTone?: 'emerald' | 'amber' | 'rose' | 'blue' | 'purple';
+}
+
+export interface PersonalNarrativeReport {
+  cycle: NarrativeCycle;
+  periodLabel: string;
+  paragraphs: NarrativeSegment[][];
+  patterns: { id: string; text: string; tone: 'emerald' | 'amber' | 'rose' | 'blue'; filterDates?: string[] }[];
+  days: NarrativeDayItem[];
+  stats: {
+    workingDays: number;
+    attendedDays: number;
+    lateDays: number;
+    earlyDays: number;
+    leaveDays: number;
+    absentDays: number;
+  };
+}
+
+export interface GroupInsightItem {
+  id: string;
+  cycle: NarrativeCycle;
+  text: string;
+  tone: 'emerald' | 'amber' | 'rose' | 'blue' | 'purple';
+  ctaLabel: string;
+  matchedStaff: {
+    user: UserProfile;
+    detail: string;
+    narrative?: PersonalNarrativeReport;
+  }[];
 }

@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Basechan Staff Clock</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --bg2: #1a1d27;
+      --bg3: #22263a;
+      --accent: #d4af37;
+      --accent2: #f0cc55;
+      --red: #e05252;
+      --green: #4caf78;
+      --blue: #5b8ef0;
+      --text: #e8e8f0;
+      --muted: #7a7d9a;
+      --border: #2a2d42;
+      --radius: 10px;
+    }
+
+    body {
+      width: 360px;
+      min-height: 480px;
+      max-height: 600px;
+      overflow-y: auto;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      font-size: 13px;
+    }
+
+    /* ── Header ── */
+    .header {
+      background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 16px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .header .logo { display: flex; align-items: center; gap: 8px; }
+    .header .logo-dot {
+      width: 28px; height: 28px; border-radius: 8px;
+      background: var(--accent); display: flex; align-items: center;
+      justify-content: center; font-weight: 900; font-size: 14px; color: #000;
+    }
+    .header h1 { font-size: 13px; font-weight: 700; letter-spacing: .5px; color: var(--accent); }
+    .header .sub { font-size: 10px; color: var(--muted); letter-spacing: .3px; }
+    .btn-signout {
+      background: none; border: 1px solid var(--border);
+      color: var(--muted); padding: 4px 10px; border-radius: 6px;
+      cursor: pointer; font-size: 11px; transition: all .15s;
+    }
+    .btn-signout:hover { border-color: var(--red); color: var(--red); }
+
+    /* ── Sections ── */
+    .section { padding: 16px; border-bottom: 1px solid var(--border); }
+    .section:last-child { border-bottom: none; }
+
+    /* ── Status badge ── */
+    .status-row { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600;
+    }
+    .badge.clocked-in  { background: rgba(76,175,120,.15); color: var(--green); border: 1px solid rgba(76,175,120,.3); }
+    .badge.clocked-out { background: rgba(224,82,82,.12);  color: var(--red);   border: 1px solid rgba(224,82,82,.25); }
+    .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .time-elapsed { margin-left: auto; font-size: 11px; color: var(--muted); }
+
+    /* ── Clock buttons ── */
+    .btn-row { display: flex; gap: 10px; }
+    .btn {
+      flex: 1; padding: 11px 0; border-radius: var(--radius);
+      border: none; cursor: pointer; font-weight: 700;
+      font-size: 13px; letter-spacing: .4px; transition: all .15s;
+    }
+    .btn:disabled { opacity: .4; cursor: not-allowed; }
+    .btn-clock-in  { background: var(--accent); color: #000; }
+    .btn-clock-in:hover:not(:disabled)  { background: var(--accent2); }
+    .btn-clock-out { background: var(--red); color: #fff; }
+    .btn-clock-out:hover:not(:disabled) { background: #c94444; }
+
+    /* ── Location toggle ── */
+    .loc-toggle { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin: 12px 0 0; }
+    .loc-toggle button {
+      flex: 1; background: none; border: none; color: var(--muted);
+      padding: 8px; cursor: pointer; font-size: 11px; font-weight: 600;
+      letter-spacing: .4px; transition: all .15s;
+    }
+    .loc-toggle button.active { background: var(--bg3); color: var(--accent); }
+
+    /* ── Late reason ── */
+    .late-box {
+      background: rgba(224,82,82,.08); border: 1px solid rgba(224,82,82,.2);
+      border-radius: 8px; padding: 10px 12px; margin-top: 12px;
+    }
+    .late-box label { font-size: 11px; color: var(--red); font-weight: 600; display: block; margin-bottom: 6px; }
+    .late-box textarea {
+      width: 100%; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 6px; color: var(--text); padding: 8px; font-size: 12px;
+      resize: none; min-height: 60px; font-family: inherit;
+    }
+
+    /* ── EOD form ── */
+    .eod-box { margin-top: 14px; }
+    .eod-box label { font-size: 11px; color: var(--accent); font-weight: 600; display: block; margin-bottom: 6px; }
+    .eod-box textarea {
+      width: 100%; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text); padding: 10px 12px; font-size: 12px;
+      resize: none; min-height: 80px; font-family: inherit;
+    }
+    .btn-eod {
+      width: 100%; margin-top: 10px; padding: 11px; background: var(--blue);
+      color: #fff; border: none; border-radius: var(--radius);
+      font-weight: 700; font-size: 13px; cursor: pointer; transition: all .15s;
+    }
+    .btn-eod:hover:not(:disabled) { background: #4a7edf; }
+
+    /* ── HUD info bar ── */
+    .hud-bar {
+      background: var(--bg2); border-radius: 8px; padding: 10px 12px;
+      display: flex; align-items: center; justify-content: space-between; margin-top: 14px;
+    }
+    .hud-bar .label { font-size: 11px; color: var(--muted); }
+    .hud-bar .value { font-size: 13px; font-weight: 700; color: var(--accent); }
+
+    /* ── Login form ── */
+    #login-view { padding: 20px 16px; }
+    #login-view h2 { font-size: 16px; font-weight: 800; color: var(--accent); margin-bottom: 4px; }
+    #login-view p  { font-size: 11px; color: var(--muted); margin-bottom: 18px; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    .field input {
+      width: 100%; background: var(--bg2); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text); padding: 10px 12px; font-size: 13px;
+    }
+    .field input:focus { outline: none; border-color: var(--accent); }
+    .btn-login {
+      width: 100%; padding: 12px; background: var(--accent); color: #000;
+      border: none; border-radius: var(--radius); font-weight: 800;
+      font-size: 14px; cursor: pointer; margin-top: 4px;
+    }
+    .btn-login:hover { background: var(--accent2); }
+
+    /* ── Error / success alerts ── */
+    .alert {
+      padding: 9px 12px; border-radius: 8px; font-size: 12px;
+      margin-top: 10px; font-weight: 600;
+    }
+    .alert.error   { background: rgba(224,82,82,.12); color: var(--red);   border: 1px solid rgba(224,82,82,.25); }
+    .alert.success { background: rgba(76,175,120,.12); color: var(--green); border: 1px solid rgba(76,175,120,.25); }
+
+    /* ── Loading ── */
+    .spinner {
+      display: inline-block; width: 14px; height: 14px;
+      border: 2px solid rgba(255,255,255,.2); border-top-color: currentColor;
+      border-radius: 50%; animation: spin .6s linear infinite; vertical-align: middle;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Section title ── */
+    .sec-title {
+      font-size: 10px; font-weight: 700; letter-spacing: .8px;
+      color: var(--muted); text-transform: uppercase; margin-bottom: 10px;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+<!-- LOGIN VIEW -->
+<div id="login-view">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+    <div style="width:36px;height:36px;border-radius:10px;background:#d4af37;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:16px;color:#000;">B</div>
+    <div>
+      <div style="font-size:15px;font-weight:800;color:#d4af37;">BASECHAN</div>
+      <div style="font-size:10px;color:#7a7d9a;letter-spacing:.3px;">STAFF CLOCK EXTENSION</div>
+    </div>
+  </div>
+  <h2>Sign In</h2>
+  <p>Use your Basechan staff account credentials.</p>
+  <div class="field">
+    <label>Email Address</label>
+    <input type="email" id="email-input" placeholder="yourname@basechan.com" autocomplete="email" />
+  </div>
+  <div class="field">
+    <label>Password</label>
+    <input type="password" id="pass-input" placeholder="••••••••" autocomplete="current-password" />
+  </div>
+  <div id="login-error" class="alert error hidden"></div>
+  <button class="btn-login" id="btn-login">SIGN IN</button>
+</div>
+
+<!-- MAIN VIEW -->
+<div id="main-view" class="hidden">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="logo">
+      <div class="logo-dot">B</div>
+      <div>
+        <div class="header h1" style="font-size:13px;font-weight:700;color:#d4af37;letter-spacing:.5px;">BASECHAN</div>
+        <div class="sub" id="user-name-display">Loading…</div>
+      </div>
+    </div>
+    <button class="btn-signout" id="btn-signout">Sign Out</button>
+  </div>
+
+  <!-- Clock-in section -->
+  <div class="section" id="clock-in-section">
+    <div class="sec-title">Attendance</div>
+
+    <div class="status-row">
+      <div class="badge clocked-out" id="status-badge">
+        <div class="dot"></div>
+        <span id="status-text">Not Clocked In</span>
+      </div>
+      <div class="time-elapsed hidden" id="time-elapsed">0h 0m elapsed</div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-clock-in"  id="btn-clock-in">↗ CLOCK IN</button>
+      <button class="btn btn-clock-out" id="btn-clock-out" disabled>↙ CLOCK OUT</button>
+    </div>
+
+    <!-- Location toggle (shown when about to clock in) -->
+    <div class="loc-toggle" id="loc-toggle">
+      <button id="loc-office" class="active">🏢 OFFICE</button>
+      <button id="loc-remote">🏠 REMOTE</button>
+    </div>
+
+    <!-- Late reason (shown after 09:15) -->
+    <div class="late-box hidden" id="late-box">
+      <label>⚠ You are clocking in late — please provide a reason</label>
+      <textarea id="late-reason" placeholder="e.g. Traffic delay, medical appointment…"></textarea>
+    </div>
+
+    <!-- HUD bar -->
+    <div class="hud-bar hidden" id="hud-bar">
+      <div class="label">Time until clock-out</div>
+      <div class="value" id="hud-countdown">—</div>
+    </div>
+  </div>
+
+  <!-- EOD Report section -->
+  <div class="section" id="eod-section" style="display:none;">
+    <div class="sec-title">End-of-Day Report</div>
+    <div class="eod-box">
+      <label>What did you accomplish today?</label>
+      <textarea id="eod-report" placeholder="Briefly describe your key accomplishments, tasks completed, or progress made today…"></textarea>
+    </div>
+    <div id="eod-alert" class="alert hidden"></div>
+    <button class="btn btn-eod" id="btn-eod">📋 SUBMIT EOD &amp; CLOCK OUT</button>
+  </div>
+
+  <div id="main-alert" class="alert hidden" style="margin:12px 16px;"></div>
+</div>
+
+<script type="module" src="popup.js"></script>
+</body>
+</html>

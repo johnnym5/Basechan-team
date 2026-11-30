@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,8 @@ import { cn } from "@/lib/utils";
 import { useFirestore, useCollection, useMemoFirebase } from "@/firebase";
 import { collection, query, where, limit } from "firebase/firestore";
 import type { UserProfile, Attendance, DailyReport, Task, LeaveRequest, PulseCheck, Kudos } from "@/lib/types";
-import { InsightEngine } from "@/lib/InsightEngine";
+import { InsightEngine, type NarrativeCycle } from "@/lib/InsightEngine";
+import { NarrativeInsightCard } from "./NarrativeInsightCard";
 import { uiEmitter } from "@/lib/ui-emitter";
 import { subDays, format } from "date-fns";
 
@@ -40,6 +41,7 @@ interface PersonalInsightHubProps {
 
 export function PersonalInsightHub({ userProfile }: PersonalInsightHubProps) {
   const firestore = useFirestore();
+  const [narrativeCycle, setNarrativeCycle] = useState<NarrativeCycle>('MONTH');
 
   const thirtyDaysAgo = format(subDays(new Date(), 30), 'yyyy-MM-dd');
 
@@ -47,19 +49,21 @@ export function PersonalInsightHub({ userProfile }: PersonalInsightHubProps) {
     firestore ? query(
       collection(firestore, 'attendance'),
       where('orgId', '==', userProfile.orgId),
+      where('userId', '==', userProfile.id),
       where('date', '>=', thirtyDaysAgo),
       limit(100)
     ) : null
-  , [firestore, userProfile.orgId, thirtyDaysAgo]);
+  , [firestore, userProfile.orgId, userProfile.id, thirtyDaysAgo]);
 
   const reportsQuery = useMemoFirebase(() =>
     firestore ? query(
       collection(firestore, 'daily_reports'),
       where('orgId', '==', userProfile.orgId),
+      where('userId', '==', userProfile.id),
       where('reportDate', '>=', thirtyDaysAgo),
       limit(100)
     ) : null
-  , [firestore, userProfile.orgId, thirtyDaysAgo]);
+  , [firestore, userProfile.orgId, userProfile.id, thirtyDaysAgo]);
 
   const tasksQuery = useMemoFirebase(() =>
     firestore ? query(
@@ -115,6 +119,19 @@ export function PersonalInsightHub({ userProfile }: PersonalInsightHubProps) {
       kudos: kudos || [],
     });
   }, [userProfile, attendance, tasks, reports, leaveRequests, pulses, kudos]);
+
+  const narrativeReport = useMemo(() => {
+    if (!userProfile || !attendance || !tasks || !reports || !leaveRequests) return null;
+    return InsightEngine.generatePersonalNarrative({
+      userProfile,
+      attendance,
+      tasks,
+      reports,
+      leaveRequests,
+      cycle: narrativeCycle,
+      referenceDate: new Date(),
+    });
+  }, [userProfile, attendance, tasks, reports, leaveRequests, narrativeCycle]);
 
   const handleDirectiveClick = (directive: any) => {
     if (directive.actionType) {
@@ -214,6 +231,16 @@ export function PersonalInsightHub({ userProfile }: PersonalInsightHubProps) {
           </div>
         </div>
       </div>
+
+      {/* 1.5 INTERACTIVE NARRATIVE REPORT (DAY / WEEK / MONTH) */}
+      {narrativeReport && (
+        <NarrativeInsightCard
+          report={narrativeReport}
+          cycle={narrativeCycle}
+          onCycleChange={setNarrativeCycle}
+          userProfile={userProfile}
+        />
+      )}
 
       {/* 2. ASYMMETRIC DUAL-PANEL LAYOUT */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

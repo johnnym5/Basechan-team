@@ -174,45 +174,13 @@ export function DebriefModal({ userProfile }: { userProfile: UserProfile }) {
     };
 
     const handleClockIn = async () => {
-        if (!firestore || !permissions.canClockIn) return;
-        setIsAttendanceSubmitting(true);
-        setAttendanceTransition('clocking-in');
-        try {
-            const position = await new Promise<GeolocationPosition | null>((resolve) => {
-                if (!('geolocation' in navigator)) return resolve(null);
-                navigator.geolocation.getCurrentPosition(resolve, () => resolve(null), { enableHighAccuracy: true, timeout: 7000 });
-            });
-            await attendanceService.clockIn(
-                firestore,
-                userProfile,
-                position ? 'OFFICE' : 'REMOTE',
-                today,
-                systemConfig,
-                undefined,
-                position ? { lat: position.coords.latitude, lng: position.coords.longitude } : undefined
-            );
-            toast({ title: 'Clocked In', description: 'Your attendance has been recorded.' });
-        } catch (error: any) {
-            toast({ variant: 'destructive', title: 'Clock-in failed', description: error.message || 'Please try again.' });
-        } finally {
-            setIsAttendanceSubmitting(false);
-            setAttendanceTransition(null);
-        }
+        onClose();
+        router.push('/staff/attendance');
     };
 
     const handleClockOut = async () => {
-        if (!firestore || !activeAttendance) return;
-        setIsAttendanceSubmitting(true);
-        setAttendanceTransition('clocking-out');
-        try {
-            await attendanceService.clockOut(firestore, userProfile, activeAttendance, systemConfig);
-            toast({ title: 'Clocked Out', description: 'Your attendance has been updated.' });
-        } catch (error: any) {
-            toast({ variant: 'destructive', title: 'Clock-out failed', description: error.message || 'Please try again.' });
-        } finally {
-            setIsAttendanceSubmitting(false);
-            setAttendanceTransition(null);
-        }
+        onClose();
+        router.push('/staff/attendance');
     };
 
     // ADMIN ACTIONS

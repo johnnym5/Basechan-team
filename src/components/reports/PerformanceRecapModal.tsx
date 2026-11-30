@@ -51,7 +51,7 @@ export function PerformanceRecapModal({
           </div>
         </DialogHeader>
 
-        <div className="flex-1 overflow-y-auto custom-scrollbar [scrollbar-gutter:stable] p-8 space-y-8">
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar [scrollbar-gutter:stable] p-8 space-y-8">
 
           {/* STATS MATRIX */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

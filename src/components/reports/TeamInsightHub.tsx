@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { OperationalHealthView } from "./views/OperationalHealthView"
 import { RecognitionCultureView } from "./views/RecognitionCultureView"
 import { ManagementTools } from "./views/ManagementTools"
+import { GroupInsightsPanel } from "./GroupInsightsPanel"
 import { SubmitDailyReport } from "./SubmitDailyReport"
 import { MyDailyReports } from "./MyDailyReports"
 import { MyBriefingDashboard } from "./MyBriefingDashboard"
@@ -179,6 +180,14 @@ export function TeamInsightHub({
         {/* TAB 3: MANAGEMENT (Admins only) */}
         {isAdmin && (
             <TabsContent value="management" className="mt-0 flex-1 focus-visible:outline-none space-y-8 animate-in fade-in duration-500">
+                <GroupInsightsPanel
+                    staffList={staffList}
+                    attendanceLogs={attendanceLogs}
+                    tasks={tasks}
+                    leaveRequests={leaveRequests}
+                    reportsData={reportsData}
+                    referenceDate={activeDate}
+                />
                 <ManagementTools
                     currentUser={userProfile}
                     staffList={staffList}

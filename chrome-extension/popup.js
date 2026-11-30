@@ -1,0 +1,372 @@
+// ====================================================================
+// Basechan Staff Clock — popup.js
+// ====================================================================
+
+import {
+  signInWithEmail,
+  refreshIdToken,
+  getDoc,
+  addDoc,
+  updateDoc,
+  queryDocs
+} from './firebase-client.js';
+
+// ─── Constants ───────────────────────────────────────────────────────
+const LATE_HOUR = 9;
+const LATE_MIN  = 15;   // lateness starts at 09:15
+const ORG_COLLECTION    = 'organizations';
+const ATTEND_COLLECTION = 'attendance';
+const REPORT_COLLECTION = 'daily_reports';
+
+// ─── Utility ────────────────────────────────────────────────────────
+
+function $(id) { return document.getElementById(id); }
+
+function todayStr() {
+  return new Date().toISOString().split('T')[0];
+}
+
+function isLateNow() {
+  const now = new Date();
+  return now.getHours() > LATE_HOUR ||
+    (now.getHours() === LATE_HOUR && now.getMinutes() >= LATE_MIN);
+}
+
+function formatTime(date) {
+  return date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+
+function hrsUntilFive() {
+  const now = new Date();
+  const co  = new Date(now);
+  co.setHours(17, 0, 0, 0);
+  const diff = (co - now) / 3600000;
+  if (diff <= 0) return '0h 0m';
+  const h = Math.floor(diff);
+  const m = Math.round((diff - h) * 60);
+  return `${h}h ${m}m`;
+}
+
+function showAlert(elId, msg, type = 'error') {
+  const el = $(elId);
+  el.textContent = msg;
+  el.className = `alert ${type}`;
+  el.classList.remove('hidden');
+}
+function hideAlert(elId) { $(elId).classList.add('hidden'); }
+
+// ─── Token management ────────────────────────────────────────────────
+
+async function getValidToken() {
+  const { idToken, refreshToken, tokenExpiry } = await chrome.storage.local.get(
+    ['idToken', 'refreshToken', 'tokenExpiry']
+  );
+  if (!idToken) return null;
+  if (tokenExpiry && Date.now() < tokenExpiry - 60_000) return idToken;
+  // Refresh
+  try {
+    const r = await refreshIdToken(refreshToken);
+    await chrome.storage.local.set({
+      idToken: r.idToken,
+      refreshToken: r.refreshToken,
+      tokenExpiry: Date.now() + 3600_000
+    });
+    return r.idToken;
+  } catch {
+    return null;
+  }
+}
+
+// ─── Resolve orgId from userId via Firestore ──────────────────────
+
+async function resolveOrgId(uid, idToken) {
+  // users collection typically has orgId field
+  const user = await getDoc('users', uid, idToken).catch(() => null);
+  if (user?.orgId) return user.orgId;
+  // fallback: check staff_profiles
+  const sp = await getDoc('staff_profiles', uid, idToken).catch(() => null);
+  if (sp?.orgId) return sp.orgId;
+  return null;
+}
+
+// ─── UI state ────────────────────────────────────────────────────────
+
+let elapsedTimer = null;
+
+function setClockInUI(clockedIn, clockInTime) {
+  const badge     = $('status-badge');
+  const statusTxt = $('status-text');
+  const btnIn     = $('btn-clock-in');
+  const btnOut    = $('btn-clock-out');
+  const lateBox   = $('late-box');
+  const hudBar    = $('hud-bar');
+  const elapsed   = $('time-elapsed');
+  const eodSec    = $('eod-section');
+  const locTog    = $('loc-toggle');
+
+  if (clockedIn && clockInTime) {
+    badge.className     = 'badge clocked-in';
+    statusTxt.textContent = `Clocked in at ${formatTime(new Date(clockInTime))}`;
+    btnIn.disabled      = true;
+    btnOut.disabled     = false;
+    lateBox.classList.add('hidden');
+    locTog.style.display = 'none';
+    hudBar.classList.remove('hidden');
+    $('hud-countdown').textContent = hrsUntilFive() + ' left';
+    elapsed.classList.remove('hidden');
+
+    // Live elapsed counter
+    clearInterval(elapsedTimer);
+    elapsedTimer = setInterval(() => {
+      const diff = (Date.now() - new Date(clockInTime)) / 3600000;
+      const h = Math.floor(diff);
+      const m = Math.round((diff - h) * 60);
+      elapsed.textContent = `${h}h ${m}m elapsed`;
+      $('hud-countdown').textContent = hrsUntilFive() + ' left';
+    }, 30_000);
+
+  } else {
+    badge.className     = 'badge clocked-out';
+    statusTxt.textContent = 'Not Clocked In';
+    btnIn.disabled      = false;
+    btnOut.disabled     = true;
+    hudBar.classList.add('hidden');
+    elapsed.classList.add('hidden');
+    locTog.style.display = '';
+    clearInterval(elapsedTimer);
+
+    // Show late warning if applicable
+    if (isLateNow()) {
+      lateBox.classList.remove('hidden');
+    } else {
+      lateBox.classList.add('hidden');
+    }
+
+    eodSec.style.display = 'none';
+  }
+}
+
+// ─── Clock In ───────────────────────────────────────────────────────
+
+async function handleClockIn() {
+  const idToken = await getValidToken();
+  if (!idToken) { showAlert('main-alert', 'Session expired — please sign in again.'); return; }
+
+  const { userId, orgId, userName } = await chrome.storage.local.get(['userId', 'orgId', 'userName']);
+  if (!orgId) { showAlert('main-alert', 'Could not find your organization. Contact admin.'); return; }
+
+  const location  = $('loc-office').classList.contains('active') ? 'OFFICE' : 'REMOTE';
+  const lateReason = $('late-reason').value.trim();
+  const isLate    = isLateNow();
+  const now       = new Date();
+  const remarks   = [];
+  if (isLate) remarks.push('LATE');
+
+  const doc = {
+    orgId,
+    userId,
+    userName,
+    date:      todayStr(),
+    clockIn:   now.toISOString(),
+    clockOut:  null,
+    location,
+    status:    'PENDING',
+    remarks,
+    lateReason: isLate ? lateReason : '',
+    source:    'chrome-extension',
+    createdAt: now.toISOString()
+  };
+
+  try {
+    $('btn-clock-in').disabled = true;
+    $('btn-clock-in').innerHTML = '<span class="spinner"></span>';
+
+    const docId = await addDoc(`${ATTEND_COLLECTION}`, doc, idToken);
+    await chrome.storage.local.set({
+      clockedIn: true,
+      clockInTime: now.toISOString(),
+      clockedInDate: todayStr(),
+      attendanceDocId: docId
+    });
+
+    // Notify background
+    chrome.runtime.sendMessage({
+      type: 'CLOCKED_IN',
+      clockInTime: now.toISOString(),
+      userId, orgId, userName
+    });
+
+    setClockInUI(true, now.toISOString());
+    showAlert('main-alert', `✅ Clocked in at ${formatTime(now)}${isLate ? ' — late arrival recorded' : ''}`, 'success');
+    setTimeout(() => hideAlert('main-alert'), 3000);
+  } catch (e) {
+    $('btn-clock-in').disabled = false;
+    $('btn-clock-in').textContent = '↗ CLOCK IN';
+    showAlert('main-alert', `Clock-in failed: ${e.message}`);
+  }
+}
+
+// ─── Clock Out + EOD ────────────────────────────────────────────────
+
+async function handleClockOutRequest() {
+  // Show EOD form
+  $('eod-section').style.display = 'block';
+  $('eod-section').scrollIntoView({ behavior: 'smooth' });
+}
+
+async function handleEodSubmit() {
+  const idToken = await getValidToken();
+  if (!idToken) { showAlert('eod-alert', 'Session expired.'); return; }
+
+  const { userId, orgId, userName, clockInTime, attendanceDocId } = await chrome.storage.local.get(
+    ['userId', 'orgId', 'userName', 'clockInTime', 'attendanceDocId']
+  );
+
+  const accomplishments = $('eod-report').value.trim();
+  if (!accomplishments) { showAlert('eod-alert', 'Please describe your accomplishments before submitting.'); return; }
+
+  const now = new Date();
+
+  try {
+    $('btn-eod').disabled = true;
+    $('btn-eod').innerHTML = '<span class="spinner"></span> Submitting…';
+
+    // 1. Update attendance doc with clockOut
+    if (attendanceDocId) {
+      await updateDoc(ATTEND_COLLECTION, attendanceDocId, {
+        clockOut: now.toISOString(),
+        status: 'PENDING'
+      }, idToken);
+    }
+
+    // 2. Write daily_report
+    await addDoc(REPORT_COLLECTION, {
+      orgId,
+      userId,
+      userName,
+      reportDate:      todayStr(),
+      accomplishments,
+      clockInTime:     clockInTime || null,
+      clockOutTime:    now.toISOString(),
+      source:          'chrome-extension',
+      createdAt:       now.toISOString()
+    }, idToken);
+
+    // 3. Clear local state
+    await chrome.storage.local.set({
+      clockedIn: false, clockInTime: null, clockedInDate: null, attendanceDocId: null
+    });
+    chrome.runtime.sendMessage({ type: 'CLOCKED_OUT' });
+
+    $('eod-section').style.display = 'none';
+    setClockInUI(false, null);
+    showAlert('main-alert', '✅ EOD report submitted & shift ended. Great work today!', 'success');
+    $('eod-report').value = '';
+    setTimeout(() => hideAlert('main-alert'), 4000);
+  } catch (e) {
+    $('btn-eod').disabled = false;
+    $('btn-eod').textContent = '📋 SUBMIT EOD & CLOCK OUT';
+    showAlert('eod-alert', `Submission failed: ${e.message}`);
+  }
+}
+
+// ─── Location toggle ─────────────────────────────────────────────────
+
+function setupLocToggle() {
+  $('loc-office').addEventListener('click', () => {
+    $('loc-office').classList.add('active');
+    $('loc-remote').classList.remove('active');
+  });
+  $('loc-remote').addEventListener('click', () => {
+    $('loc-remote').classList.add('active');
+    $('loc-office').classList.remove('active');
+  });
+}
+
+// ─── Sign In ─────────────────────────────────────────────────────────
+
+async function handleLogin() {
+  const email = $('email-input').value.trim();
+  const pass  = $('pass-input').value;
+  if (!email || !pass) { showAlert('login-error', 'Please enter email and password.'); return; }
+
+  $('btn-login').disabled = true;
+  $('btn-login').innerHTML = '<span class="spinner"></span> Signing In…';
+  hideAlert('login-error');
+
+  try {
+    const auth = await signInWithEmail(email, pass);
+    const uid  = auth.localId;
+
+    await chrome.storage.local.set({
+      idToken:      auth.idToken,
+      refreshToken: auth.refreshToken,
+      tokenExpiry:  Date.now() + 3_600_000,
+      userId:       uid,
+      userEmail:    auth.email
+    });
+
+    // Resolve orgId
+    const orgId = await resolveOrgId(uid, auth.idToken);
+    if (!orgId) throw new Error('Your account has no organization. Contact admin.');
+
+    // Get display name
+    const userDoc = await getDoc('users', uid, auth.idToken).catch(() => null);
+    const userName = userDoc?.displayName || userDoc?.name || auth.email.split('@')[0];
+
+    await chrome.storage.local.set({ orgId, userName });
+    showMainView(userName);
+  } catch (e) {
+    $('btn-login').disabled = false;
+    $('btn-login').textContent = 'SIGN IN';
+    showAlert('login-error', e.message || 'Sign-in failed. Check credentials.');
+  }
+}
+
+// ─── Sign Out ────────────────────────────────────────────────────────
+
+async function handleSignOut() {
+  await chrome.storage.local.clear();
+  location.reload();
+}
+
+// ─── View switchers ──────────────────────────────────────────────────
+
+function showMainView(name) {
+  $('login-view').classList.add('hidden');
+  $('main-view').classList.remove('hidden');
+  $('user-name-display').textContent = name || 'Staff Member';
+}
+
+// ─── Init ────────────────────────────────────────────────────────────
+
+async function init() {
+  setupLocToggle();
+
+  // Wire events
+  $('btn-login').addEventListener('click', handleLogin);
+  $('pass-input').addEventListener('keydown', e => { if (e.key === 'Enter') handleLogin(); });
+  $('btn-signout').addEventListener('click', handleSignOut);
+  $('btn-clock-in').addEventListener('click', handleClockIn);
+  $('btn-clock-out').addEventListener('click', handleClockOutRequest);
+  $('btn-eod').addEventListener('click', handleEodSubmit);
+
+  // Show late-reason box if already past 09:15
+  if (isLateNow()) {
+    $('late-box').classList.remove('hidden');
+  }
+
+  // Check persisted auth
+  const { idToken, userId, orgId, userName, clockedIn, clockInTime } =
+    await chrome.storage.local.get(['idToken', 'userId', 'orgId', 'userName', 'clockedIn', 'clockInTime']);
+
+  if (!idToken || !userId) {
+    // Show login
+    return;
+  }
+
+  showMainView(userName);
+  setClockInUI(!!clockedIn, clockInTime || null);
+}
+
+document.addEventListener('DOMContentLoaded', init);

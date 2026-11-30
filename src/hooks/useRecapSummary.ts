@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, isWithinInterval, parseISO, format } from 'date-fns'
+import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, isWithinInterval, parseISO, format, eachDayOfInterval, isWeekend, isAfter, startOfDay, differenceInMinutes } from 'date-fns'
 
 export type RecapMode = 'WEEKLY' | 'MONTHLY'
 
@@ -27,15 +27,47 @@ export function useRecapSummary(
       }
     }
 
-    // 2. Filter Attendance Logs
+    // 2. Filter Attendance Logs & Compute Accurate Working-Day Absences
     const periodLogs = attendanceLogs.filter(log => log.userId === userId && isDateInInterval(log.date))
 
-    // In this system:
-    // status APPROVED/PENDING
-    // remarks can contain LATE, UNDERTIME, etc.
-    const daysPresent = periodLogs.filter(l => l.clockIn).length
-    const lateCount = periodLogs.filter(l => l.remarks?.includes('LATE')).length
-    const absentCount = periodLogs.filter(l => (l as any).status === 'ABSENT').length
+    // Count unique dates present (avoid double-counting multiple shifts in one day)
+    const presentDates = new Set(periodLogs.filter(l => l.clockIn).map(l => l.date))
+    const daysPresent = presentDates.size
+
+    // Count late arrivals: either explicit LATE remark OR clock-in > 09:15 AM
+    const lateDates = new Set<string>()
+    periodLogs.forEach(l => {
+      if (!l.clockIn) return
+      let isLate = !!l.remarks?.includes('LATE')
+      if (!isLate) {
+        try {
+          const ci = parseISO(l.clockIn)
+          const expected = new Date(ci)
+          expected.setHours(9, 15, 0, 0)
+          if (differenceInMinutes(ci, expected) > 15) isLate = true
+        } catch {}
+      }
+      if (isLate) lateDates.add(l.date)
+    })
+    const lateCount = lateDates.size
+
+    // Compute true absences: working days up to today minus (present days + approved leave days)
+    const today = startOfDay(new Date())
+    const allDays = eachDayOfInterval(dateInterval).filter(d => !isWeekend(d) && !isAfter(startOfDay(d), today))
+    const approvedLeaves = leaveRequests.filter(l => l.userId === userId && l.status === 'APPROVED')
+    let absentCount = 0
+    allDays.forEach(d => {
+      const dateStr = format(d, 'yyyy-MM-dd')
+      if (presentDates.has(dateStr)) return
+      const onLeave = approvedLeaves.some(l => {
+        try {
+          return isWithinInterval(startOfDay(d), { start: startOfDay(parseISO(l.startDate)), end: startOfDay(parseISO(l.endDate)) })
+        } catch {
+          return false
+        }
+      })
+      if (!onLeave) absentCount++
+    })
 
     // 3. Average Clock-In / Clock-Out
     const calcAvgTime = (key: 'clockIn' | 'clockOut') => {
