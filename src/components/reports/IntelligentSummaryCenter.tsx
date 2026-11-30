@@ -507,7 +507,7 @@ function PersonnelIntelligenceHub({
                                           </div>
                                           <div className="bg-black/40 p-3.5 rounded-2xl border border-white/5 space-y-2">
                                             <div className="flex flex-wrap gap-1.5 text-[11px] leading-relaxed text-slate-200">
-                                              {narrative.segments.slice(0, 3).map((seg, i) => (
+                                              {(narrative.paragraphs?.[0] || []).slice(0, 3).map((seg, i) => (
                                                 <span key={i} className={cn(
                                                   seg.highlightColor === 'emerald' ? "text-emerald-400 font-bold" :
                                                   seg.highlightColor === 'amber' ? "text-amber-400 font-bold" :
@@ -518,9 +518,9 @@ function PersonnelIntelligenceHub({
                                               ))}
                                             </div>
                                             <div className="flex items-center gap-3 pt-1 text-[10px] font-bold text-muted-foreground">
-                                              <span className="text-emerald-400">Present: {narrative.stats.presentDays}/{narrative.stats.totalWorkingDays}</span>
-                                              <span className="text-amber-400">Late: {narrative.stats.lateDays}</span>
-                                              <span className="text-rose-400">Absent: {narrative.stats.absentDays}</span>
+                                              <span className="text-emerald-400">Present: {narrative.stats?.attendedDays ?? 0}/{narrative.stats?.workingDays ?? 0}</span>
+                                              <span className="text-amber-400">Late: {narrative.stats?.lateDays ?? 0}</span>
+                                              <span className="text-rose-400">Absent: {narrative.stats?.absentDays ?? 0}</span>
                                             </div>
                                           </div>
                                         </div>
