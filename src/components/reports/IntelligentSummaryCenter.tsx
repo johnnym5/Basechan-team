@@ -481,7 +481,7 @@ function PersonnelIntelligenceHub({
                                         new Date(),
                                         attendanceLogs,
                                         leaveRequests,
-                                        activeReports
+                                        reports
                                       );
                                       return (
                                         <div className="space-y-2 shrink-0">
