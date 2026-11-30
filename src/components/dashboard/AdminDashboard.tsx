@@ -180,15 +180,7 @@ export function AdminDashboard({ userProfile, permissions, systemConfig }: Admin
 
         {/* TAB 1: OVERVIEW */}
         <TabsContent value="overview" className="space-y-6 mt-0">
-          {/* HERO KPI STRIP */}
-          <HeroKpiStrip
-              staffList={activeStaff}
-              attendanceLogs={activeAttendance}
-              tasks={activeTasks}
-              leaveRequests={activeLeaveRequests}
-          />
-
-          {/* 1. STRATEGIC QUICK ACTIONS */}
+{/* 1. STRATEGIC QUICK ACTIONS */}
           <div className="w-full relative px-1">
               <div className="flex gap-2 md:gap-3 overflow-x-auto pb-2 pt-1 custom-scrollbar no-scrollbar">
                   {quickActions.map((action, idx) => {

@@ -33,7 +33,7 @@ import {
 } from "date-fns"
 import { usePermissions } from "@/hooks/usePermissions"
 import { type ViewScope } from "../shared/DateScopePicker"
-import { InsightEngine } from "@/lib/InsightEngine"
+import { InsightEngine, NarrativeCycle } from "@/lib/InsightEngine"
 import { Badge } from "@/components/ui/badge"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -258,7 +258,8 @@ function PersonnelIntelligenceHub({
     const router = useRouter();
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [isTeamMode, setIsTeamMode] = useState(false);
-    const [activeCalendarStaff, setActiveCalendarStaff] = useState<UserProfile | null>(null);
+    const [activeCalendarStaff, setActiveCalendarStaff] = useState<UserProfile | null>(null)
+  const [staffCycle, setStaffCycle] = useState<NarrativeCycle>('MONTH');
 
     const displayStaff = useMemo(() => {
         const list = staffList || [];
@@ -472,6 +473,59 @@ function PersonnelIntelligenceHub({
                                 </div>
                             ) : (
                                 <div className="space-y-4 h-full flex flex-col">
+                                    {/* Updated Narrative Insight (Day / Week / Month) */}
+                                    {(() => {
+                                      const narrative = InsightEngine.generatePersonalNarrative(
+                                        intel.staff as any,
+                                        staffCycle,
+                                        new Date(),
+                                        attendanceLogs,
+                                        leaveRequests,
+                                        activeReports
+                                      );
+                                      return (
+                                        <div className="space-y-2 shrink-0">
+                                          <div className="flex items-center justify-between">
+                                            <h4 className="text-[10px] font-black text-primary uppercase tracking-[0.2em] flex items-center">
+                                              <TrendingUp className="w-3.5 h-3.5 mr-2" /> {staffCycle} Insight Summary
+                                            </h4>
+                                            <div className="flex bg-black/40 border border-white/10 rounded-lg p-0.5 gap-0.5">
+                                              {(['DAY', 'WEEK', 'MONTH'] as NarrativeCycle[]).map((c) => (
+                                                <button
+                                                  key={c}
+                                                  onClick={() => setStaffCycle(c)}
+                                                  className={cn(
+                                                    "px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider transition-all",
+                                                    staffCycle === c ? "bg-primary text-white" : "text-muted-foreground hover:text-white"
+                                                  )}
+                                                >
+                                                  {c === 'DAY' ? 'D' : c === 'WEEK' ? 'W' : 'M'}
+                                                </button>
+                                              ))}
+                                            </div>
+                                          </div>
+                                          <div className="bg-black/40 p-3.5 rounded-2xl border border-white/5 space-y-2">
+                                            <div className="flex flex-wrap gap-1.5 text-[11px] leading-relaxed text-slate-200">
+                                              {narrative.segments.slice(0, 3).map((seg, i) => (
+                                                <span key={i} className={cn(
+                                                  seg.highlightColor === 'emerald' ? "text-emerald-400 font-bold" :
+                                                  seg.highlightColor === 'amber' ? "text-amber-400 font-bold" :
+                                                  seg.highlightColor === 'rose' ? "text-rose-400 font-bold" : "text-slate-300"
+                                                )}>
+                                                  {seg.text}
+                                                </span>
+                                              ))}
+                                            </div>
+                                            <div className="flex items-center gap-3 pt-1 text-[10px] font-bold text-muted-foreground">
+                                              <span className="text-emerald-400">Present: {narrative.stats.presentDays}/{narrative.stats.totalWorkingDays}</span>
+                                              <span className="text-amber-400">Late: {narrative.stats.lateDays}</span>
+                                              <span className="text-rose-400">Absent: {narrative.stats.absentDays}</span>
+                                            </div>
+                                          </div>
+                                        </div>
+                                      );
+                                    })()}
+
                                     <div className="space-y-2 shrink-0">
                                       <h4 className="text-[10px] font-black text-primary uppercase tracking-[0.2em] mb-1 flex items-center justify-between">
                                         <div><Clock className="w-3.5 h-3.5 mr-2" /> Daily Work Note</div>
@@ -480,28 +534,14 @@ function PersonnelIntelligenceHub({
                                       <p className="text-sm font-medium text-slate-300 leading-relaxed bg-black/40 p-4 rounded-2xl border border-white/5 italic">"{intel.dailySummary}"</p>
                                     </div>
 
-                                    <div className="space-y-2 shrink-0">
-                                      <h4 className="text-[10px] font-black text-emerald-400 uppercase tracking-[0.2em] mb-1 flex items-center">
-                                        <TrendingUp className="w-3.5 h-3.5 mr-2" /> This Week's Activity
-                                      </h4>
-                                      <p className="text-sm font-medium text-slate-300 leading-relaxed bg-black/40 p-4 rounded-2xl border border-white/5">{intel.weeklySummary}</p>
-                                    </div>
-
-                                    <div className="space-y-2 flex-1 overflow-y-auto custom-scrollbar min-h-[120px]">
-                                        <h4 className="text-[10px] font-black text-indigo-400 uppercase tracking-[0.2em] mb-1 flex items-center sticky top-0 bg-secondary/80 backdrop-blur-md py-1 z-10"><Zap className="w-3.5 h-3.5 mr-2" /> Key Notes / Needs Attention</h4>
-                                        <div className="grid grid-cols-1 gap-2">
-                                            {intel.tacticalInsights.length > 0 ? intel.tacticalInsights.map((insight: any) => (
-                                                <div key={insight.id} onClick={() => setActiveCalendarStaff(intel.staff)} className={cn("flex items-center gap-2 p-2 rounded-xl border transition-all text-[11px] font-bold cursor-pointer hover:scale-[1.02] active:scale-[0.98]", insight.type === 'CRITICAL' ? "bg-rose-500/10 border-rose-500/20 text-rose-500 hover:bg-rose-500/20" : insight.type === 'WARNING' ? "bg-amber-500/10 border-amber-500/20 text-amber-500 hover:bg-amber-500/20" : insight.type === 'POSITIVE' ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-500 hover:bg-emerald-500/20" : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10")}>
-                                                    {insight.type === 'POSITIVE' ? <CheckCircle className="w-3 h-3 text-emerald-500 shrink-0" /> : <Info className="w-3 h-3 text-amber-500 shrink-0" />}
-                                                    <span className="line-clamp-2">{insight.message}</span>
-                                                    <ChevronRight className="w-3 h-3 ml-auto opacity-30 shrink-0" />
-                                                </div>
-                                            )) : <p className="text-[10px] font-bold text-muted-foreground opacity-30 italic px-1">No work habits flagged.</p>}
-                                        </div>
-                                    </div>
                                     {!intel.isTeam && intelItems.length === 1 && (
-                                        <div className="mt-auto pt-4 border-t border-white/5 flex justify-end">
-                                            <Button variant="ghost" size="sm" className="text-[9px] font-black uppercase tracking-widest text-primary hover:bg-primary/10 gap-2" onClick={() => router.push(`/staff/profile?id=${(intel.staff as any).id}`)}>View Full Profile <ChevronRight className="w-3 h-3" /></Button>
+                                        <div className="mt-auto pt-3 border-t border-white/5 flex items-center justify-between">
+                                            <Button variant="ghost" size="sm" className="text-[9px] font-black uppercase tracking-widest text-emerald-400 hover:bg-emerald-500/10 gap-1.5" onClick={() => router.push('/reports')}>
+                                              View in Team Insights <ChevronRight className="w-3 h-3" />
+                                            </Button>
+                                            <Button variant="ghost" size="sm" className="text-[9px] font-black uppercase tracking-widest text-primary hover:bg-primary/10 gap-1.5" onClick={() => router.push(`/staff/profile?id=${(intel.staff as any).id}`)}>
+                                              View Full Profile <ChevronRight className="w-3 h-3" />
+                                            </Button>
                                         </div>
                                     )}
                                 </div>
