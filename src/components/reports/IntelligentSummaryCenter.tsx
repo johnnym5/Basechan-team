@@ -475,14 +475,15 @@ function PersonnelIntelligenceHub({
                                 <div className="space-y-4 h-full flex flex-col">
                                     {/* Updated Narrative Insight (Day / Week / Month) */}
                                     {(() => {
-                                      const narrative = InsightEngine.generatePersonalNarrative(
-                                        intel.staff as any,
-                                        staffCycle,
-                                        new Date(),
-                                        attendanceLogs,
-                                        leaveRequests,
-                                        reports
-                                      );
+                                      const narrative = InsightEngine.generatePersonalNarrative({
+                                        userProfile: intel.staff as any,
+                                        cycle: staffCycle,
+                                        referenceDate: new Date(),
+                                        attendance: attendanceLogs || [],
+                                        leaveRequests: leaveRequests || [],
+                                        reports: reports || [],
+                                        tasks: tasks || [],
+                                      });
                                       return (
                                         <div className="space-y-2 shrink-0">
                                           <div className="flex items-center justify-between">
