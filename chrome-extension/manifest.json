@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Basechan Staff Clock",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Clock in/out, track shifts, and submit EOD reports for Basechan staff.",
   "icons": {
     "16": "icons/icon16.png",
@@ -31,6 +31,8 @@
     "https://firestore.googleapis.com/*",
     "https://identitytoolkit.googleapis.com/*",
     "https://securetoken.googleapis.com/*",
+    "https://accounts.google.com/*",
+    "https://oauth2.googleapis.com/*",
     "https://*.googleapis.com/*"
   ],
   "content_security_policy": {

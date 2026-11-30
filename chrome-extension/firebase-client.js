@@ -10,6 +10,69 @@ const FIRESTORE_URL       = `https://firestore.googleapis.com/v1/projects/${FIRE
 
 // ─── Auth ────────────────────────────────────────────────────────────
 
+// ─── Google OAuth via launchWebAuthFlow ─────────────────────────────
+// GOOGLE_WEB_CLIENT_ID: get this from Firebase Console →
+//   Authentication → Sign-in method → Google → Web SDK configuration → Web client ID
+// It looks like: 400303522581-xxxxxxxxxxxxxxxx.apps.googleusercontent.com
+const GOOGLE_WEB_CLIENT_ID = 'YOUR_GOOGLE_WEB_CLIENT_ID.apps.googleusercontent.com';
+
+/**
+ * Step 1: Launch Google OAuth popup and get an access token back.
+ * Works in both packed and unpacked/sideloaded extensions.
+ */
+export async function launchGoogleAuth() {
+  const redirectUri = `https://${chrome.runtime.id}.chromiumapp.org/`;
+  const nonce = Math.random().toString(36).substring(2);
+  const authUrl =
+    `https://accounts.google.com/o/oauth2/auth` +
+    `?client_id=${encodeURIComponent(GOOGLE_WEB_CLIENT_ID)}` +
+    `&response_type=token` +
+    `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+    `&scope=${encodeURIComponent('openid email profile')}` +
+    `&nonce=${nonce}`;
+
+  return new Promise((resolve, reject) => {
+    chrome.identity.launchWebAuthFlow(
+      { url: authUrl, interactive: true },
+      (responseUrl) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        if (!responseUrl) { reject(new Error('No response URL from Google auth')); return; }
+
+        // Extract access_token from fragment
+        const params = new URLSearchParams(new URL(responseUrl).hash.substring(1));
+        const accessToken = params.get('access_token');
+        if (!accessToken) { reject(new Error('No access_token in Google response')); return; }
+        resolve(accessToken);
+      }
+    );
+  });
+}
+
+/**
+ * Step 2: Exchange a Google access token for a Firebase ID token.
+ */
+export async function signInWithGoogleToken(googleAccessToken) {
+  const res = await fetch(
+    `${FIREBASE_AUTH_URL}:signInWithIdp?key=${FIREBASE_API_KEY}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requestUri: 'http://localhost',
+        postBody: `access_token=${googleAccessToken}&providerId=google.com`,
+        returnSecureToken: true,
+        returnIdpCredential: true
+      })
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error?.message || 'Google Firebase sign-in failed');
+  return data; // { idToken, localId, email, displayName, refreshToken, ... }
+}
+
 export async function signInWithEmail(email, password) {
   const res = await fetch(
     `${FIREBASE_AUTH_URL}:signInWithPassword?key=${FIREBASE_API_KEY}`,
