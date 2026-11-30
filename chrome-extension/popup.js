@@ -19,6 +19,10 @@ const LATE_MIN  = 15;   // lateness starts at 09:15
 const ORG_COLLECTION    = 'organizations';
 const ATTEND_COLLECTION = 'attendance';
 const REPORT_COLLECTION = 'daily_reports';
+const SUPER_ADMIN_EMAILS = [
+  'jegbase@gmail.com',
+  'johnmary.basechaninternational@gmail.com'
+];
 
 // ─── Utility ────────────────────────────────────────────────────────
 
@@ -352,9 +356,19 @@ async function persistAuthAndEnter(auth) {
     || userDoc?.name
     || (auth.email || '').split('@')[0];
 
-  await chrome.storage.local.set({ orgId, userName });
+  const role = (userDoc?.role || '').toUpperCase();
+  const emailLower = (auth.email || '').toLowerCase();
+  const isAdmin = role === 'ADMIN' || role === 'SUPERADMIN' || SUPER_ADMIN_EMAILS.includes(emailLower);
+
+  await chrome.storage.local.set({ orgId, userName, isAdmin });
   showMainView(userName);
-  await syncAttendanceFromFirestore(uid, auth.idToken);
+  applyRoleUI(isAdmin);
+  if (isAdmin) {
+    loadAdminTeamAttendance(orgId, auth.idToken);
+  } else {
+    await syncAttendanceFromFirestore(uid, auth.idToken);
+    loadPersonalInsight(uid, userName, auth.idToken);
+  }
   loadPendingActivity(uid, auth.idToken);
 }
 
@@ -459,10 +473,195 @@ function showMainView(name) {
   $('user-name-display').textContent = name || 'Staff Member';
 }
 
+function applyRoleUI(isAdmin) {
+  if (isAdmin) {
+    $('clock-in-section').classList.add('hidden');
+    $('eod-section').style.display = 'none';
+    $('admin-team-section').classList.remove('hidden');
+    $('admin-insight-controls').classList.remove('hidden');
+    $('tab-btn-main').textContent = 'Team';
+  } else {
+    $('clock-in-section').classList.remove('hidden');
+    $('admin-team-section').classList.add('hidden');
+    $('admin-insight-controls').classList.add('hidden');
+    $('tab-btn-main').textContent = 'Attendance';
+  }
+}
+
+function setupTabs() {
+  $('tab-btn-main').addEventListener('click', () => {
+    $('tab-btn-main').classList.add('active');
+    $('tab-btn-insights').classList.remove('active');
+    $('tab-main').classList.remove('hidden');
+    $('tab-insights').classList.add('hidden');
+  });
+  $('tab-btn-insights').addEventListener('click', () => {
+    $('tab-btn-insights').classList.add('active');
+    $('tab-btn-main').classList.remove('active');
+    $('tab-insights').classList.remove('hidden');
+    $('tab-main').classList.add('hidden');
+  });
+}
+
+function isClockInLate(clockInVal) {
+  const d = clockInVal instanceof Date ? clockInVal : new Date(clockInVal);
+  if (isNaN(d.getTime())) return false;
+  return d.getHours() > LATE_HOUR || (d.getHours() === LATE_HOUR && d.getMinutes() > LATE_MIN);
+}
+
+function getWorkingDaysElapsedThisMonth() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const today = now.getDate();
+  let count = 0;
+  for (let day = 1; day <= today; day++) {
+    const dow = new Date(year, month, day).getDay();
+    if (dow !== 0 && dow !== 6) count++;
+  }
+  return count;
+}
+
+async function loadPersonalInsight(targetUid, targetName, idToken) {
+  $('personal-insight-title').textContent = targetName
+    ? `${targetName} — This Month`
+    : 'Personal Insight (This Month)';
+  $('personal-insight-text').textContent = 'Calculating…';
+
+  try {
+    const docs = await queryDocs(
+      ATTEND_COLLECTION,
+      [{ field: 'userId', op: 'EQUAL', value: targetUid }],
+      idToken,
+      100
+    );
+
+    const now = new Date();
+    const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const monthDocs = docs.filter(d => (d.date || '').startsWith(monthPrefix));
+
+    const uniqueDays = new Set();
+    let lateCount = 0;
+
+    monthDocs.forEach(d => {
+      if (d.date && !uniqueDays.has(d.date)) {
+        uniqueDays.add(d.date);
+        const late = (Array.isArray(d.remarks) && d.remarks.includes('LATE')) || isClockInLate(d.clockIn);
+        if (late) lateCount++;
+      }
+    });
+
+    const presentCount = uniqueDays.size;
+    const workingDays = getWorkingDaysElapsedThisMonth();
+    const absentCount = Math.max(0, workingDays - presentCount);
+
+    $('ins-present').textContent = presentCount;
+    $('ins-late').textContent = lateCount;
+    $('ins-absent').textContent = absentCount;
+
+    const monthName = now.toLocaleString('en-US', { month: 'long' });
+    $('personal-insight-text').textContent =
+      `In ${monthName}, ${targetName || 'you'} attended ${presentCount} out of ${workingDays} working days. ` +
+      `Clocked in late ${lateCount} time(s) (after 09:15) and had ${absentCount} unrecorded absence(s).`;
+  } catch (e) {
+    $('personal-insight-text').textContent = 'Could not load insight data.';
+  }
+}
+
+async function loadAdminTeamAttendance(orgId, idToken) {
+  try {
+    const [users, todayLogs] = await Promise.all([
+      queryDocs('users', [{ field: 'orgId', op: 'EQUAL', value: orgId }], idToken, 100),
+      queryDocs(ATTEND_COLLECTION, [
+        { field: 'orgId', op: 'EQUAL', value: orgId },
+        { field: 'date',  op: 'EQUAL', value: todayStr() }
+      ], idToken, 100)
+    ]);
+
+    const activeStaff = users.filter(u =>
+      !u.mergedInto &&
+      u.isArchived !== true &&
+      (u.role || '').toUpperCase() !== 'ADMIN' &&
+      (u.role || '').toUpperCase() !== 'SUPERADMIN'
+    );
+
+    const logByUser = new Map();
+    todayLogs.forEach(l => {
+      if (l.userId && !logByUser.has(l.userId)) logByUser.set(l.userId, l);
+    });
+
+    const present = [];
+    const absent = [];
+    let lateCount = 0;
+
+    activeStaff.forEach(s => {
+      const log = logByUser.get(s.id);
+      const name = s.displayName || s.name || s.email || 'Staff';
+      if (log) {
+        const late = (Array.isArray(log.remarks) && log.remarks.includes('LATE')) || isClockInLate(log.clockIn);
+        if (late) lateCount++;
+        const timeStr = log.clockIn ? formatTime(new Date(log.clockIn)) : '—';
+        present.push({ name, timeStr, late });
+      } else {
+        absent.push({ name });
+      }
+    });
+
+    $('admin-present-count').textContent = present.length;
+    $('admin-absent-count').textContent = absent.length;
+    $('admin-late-count').textContent = lateCount;
+
+    $('admin-present-list').innerHTML = present.length
+      ? present.map(p =>
+          `<div class="roster-item">
+            <span>${p.name}</span>
+            <span class="roster-time ${p.late ? 'late' : ''}">${p.timeStr}${p.late ? ' (Late)' : ''}</span>
+          </div>`
+        ).join('')
+      : '<div style="color:var(--muted);font-size:11px;">No staff clocked in yet today.</div>';
+
+    $('admin-absent-list').innerHTML = absent.length
+      ? absent.map(a =>
+          `<div class="roster-item">
+            <span>${a.name}</span>
+            <span class="roster-time absent">Absent</span>
+          </div>`
+        ).join('')
+      : '<div style="color:var(--green);font-size:11px;">Everyone is present today!</div>';
+
+    // Update Team Insight summary
+    $('team-insight-summary').textContent =
+      `Today: ${present.length} of ${activeStaff.length} staff present (${lateCount} late, ${absent.length} absent).`;
+
+    // Populate staff selector for admin personal-insight inspection
+    const sel = $('insight-staff-select');
+    sel.innerHTML = '<option value="">Select a staff member…</option>' +
+      activeStaff.map(s => `<option value="${s.id}">${s.displayName || s.name || s.email}</option>`).join('');
+
+    sel.onchange = async () => {
+      const uid = sel.value;
+      if (!uid) return;
+      const name = sel.options[sel.selectedIndex].text;
+      const token = await getValidToken();
+      if (token) loadPersonalInsight(uid, name, token);
+    };
+
+    // Default to first staff member in insights if available
+    if (activeStaff.length > 0) {
+      const first = activeStaff[0];
+      sel.value = first.id;
+      loadPersonalInsight(first.id, first.displayName || first.name || 'Staff', idToken);
+    }
+  } catch (e) {
+    console.warn('Admin team load failed:', e);
+  }
+}
+
 // ─── Init ────────────────────────────────────────────────────────────
 
 async function init() {
   setupLocToggle();
+  setupTabs();
 
   // Wire events
   $('btn-login').addEventListener('click', handleLogin);
@@ -479,8 +678,8 @@ async function init() {
   }
 
   // Check persisted auth
-  const { idToken, userId, orgId, userName, clockedIn, clockInTime } =
-    await chrome.storage.local.get(['idToken', 'userId', 'orgId', 'userName', 'clockedIn', 'clockInTime']);
+  const { idToken, userId, orgId, userName, isAdmin, clockedIn, clockInTime } =
+    await chrome.storage.local.get(['idToken', 'userId', 'orgId', 'userName', 'isAdmin', 'clockedIn', 'clockInTime']);
 
   if (!idToken || !userId) {
     // Show login
@@ -488,12 +687,20 @@ async function init() {
   }
 
   showMainView(userName);
-  setClockInUI(!!clockedIn, clockInTime || null);
+  applyRoleUI(!!isAdmin);
+  if (!isAdmin) {
+    setClockInUI(!!clockedIn, clockInTime || null);
+  }
 
   // Sync live state from Firestore
   const validToken = await getValidToken();
   if (validToken) {
-    await syncAttendanceFromFirestore(userId, validToken);
+    if (isAdmin) {
+      loadAdminTeamAttendance(orgId, validToken);
+    } else {
+      await syncAttendanceFromFirestore(userId, validToken);
+      loadPersonalInsight(userId, userName, validToken);
+    }
     loadPendingActivity(userId, validToken);
   }
 }
