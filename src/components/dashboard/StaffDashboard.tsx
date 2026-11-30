@@ -162,13 +162,6 @@ export function StaffDashboard({ userProfile, permissions, systemConfig }: Staff
 
         {/* TAB 1: OVERVIEW */}
         <TabsContent value="overview" className="space-y-6 mt-0">
-          {/* HERO KPI STRIP */}
-          <HeroKpiStrip
-            staffList={allStaff || []}
-            attendanceLogs={activeOrgAttendance}
-            tasks={allTasks || []}
-            leaveRequests={leaveRequests || []}
-          />
 
           {/* 1. THE PILL CAROUSEL */}
           <div className="w-full relative px-1">
