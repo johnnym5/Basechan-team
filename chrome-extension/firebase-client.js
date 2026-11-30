@@ -14,7 +14,7 @@ const FIRESTORE_URL       = `https://firestore.googleapis.com/v1/projects/${FIRE
 // GOOGLE_WEB_CLIENT_ID: get this from Firebase Console →
 //   Authentication → Sign-in method → Google → Web SDK configuration → Web client ID
 // It looks like: 400303522581-xxxxxxxxxxxxxxxx.apps.googleusercontent.com
-const GOOGLE_WEB_CLIENT_ID = 'YOUR_GOOGLE_WEB_CLIENT_ID.apps.googleusercontent.com';
+const GOOGLE_WEB_CLIENT_ID = '400303522581-loqp1b59e6v111jujf763mrmoed62gts.apps.googleusercontent.com';
 
 /**
  * Step 1: Launch Google OAuth popup and get an access token back.
