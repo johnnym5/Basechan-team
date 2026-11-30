@@ -354,6 +354,94 @@ async function persistAuthAndEnter(auth) {
 
   await chrome.storage.local.set({ orgId, userName });
   showMainView(userName);
+  await syncAttendanceFromFirestore(uid, auth.idToken);
+  loadPendingActivity(uid, auth.idToken);
+}
+
+// ─── Sync live clock-in state from Firestore ─────────────────────────
+
+async function syncAttendanceFromFirestore(uid, idToken) {
+  try {
+    const docs = await queryDocs(
+      ATTEND_COLLECTION,
+      [
+        { field: 'userId', op: 'EQUAL', value: uid },
+        { field: 'date',   op: 'EQUAL', value: todayStr() }
+      ],
+      idToken,
+      10
+    );
+
+    const active = docs.find(d => !d.clockOut);
+    if (active) {
+      const clockInIso = active.clockIn instanceof Date
+        ? active.clockIn.toISOString()
+        : (active.clockIn || new Date().toISOString());
+
+      await chrome.storage.local.set({
+        clockedIn: true,
+        clockInTime: clockInIso,
+        clockedInDate: todayStr(),
+        attendanceDocId: active.id
+      });
+      chrome.runtime.sendMessage({
+        type: 'CLOCKED_IN',
+        clockInTime: clockInIso,
+        userId: uid,
+        orgId: active.orgId || '',
+        userName: active.userName || ''
+      });
+      setClockInUI(true, clockInIso);
+    } else {
+      await chrome.storage.local.set({
+        clockedIn: false,
+        clockInTime: null,
+        clockedInDate: null,
+        attendanceDocId: null
+      });
+      setClockInUI(false, null);
+    }
+  } catch (e) {
+    console.warn('Attendance sync failed:', e);
+  }
+}
+
+// ─── Load pending tasks, messages & notifications ───────────────────
+
+function setBadgeCount(elId, count) {
+  const el = $(elId);
+  if (!el) return;
+  el.textContent = count;
+  el.className = count > 0 ? 'activity-count' : 'activity-count zero';
+}
+
+async function loadPendingActivity(uid, idToken) {
+  // 1. Open tasks assigned to user
+  queryDocs('tasks', [{ field: 'assignedTo', op: 'EQUAL', value: uid }], idToken, 50)
+    .then(tasks => {
+      const open = tasks.filter(t => t.status !== 'COMPLETED' && t.status !== 'DONE').length;
+      setBadgeCount('count-tasks', open);
+    })
+    .catch(() => setBadgeCount('count-tasks', 0));
+
+  // 2. Unread notifications
+  queryDocs('notifications', [{ field: 'userId', op: 'EQUAL', value: uid }], idToken, 50)
+    .then(notifs => {
+      const unread = notifs.filter(n => !n.read).length;
+      setBadgeCount('count-notifs', unread);
+    })
+    .catch(() => setBadgeCount('count-notifs', 0));
+
+  // 3. Unread chat messages
+  queryDocs('chats', [{ field: 'participants', op: 'ARRAY_CONTAINS', value: uid }], idToken, 30)
+    .then(chats => {
+      const unreadChats = chats.filter(c => {
+        const count = c.unreadCount && c.unreadCount[uid];
+        return typeof count === 'number' && count > 0;
+      }).length;
+      setBadgeCount('count-messages', unreadChats);
+    })
+    .catch(() => setBadgeCount('count-messages', 0));
 }
 
 // ─── Sign Out ────────────────────────────────────────────────────────
@@ -401,6 +489,13 @@ async function init() {
 
   showMainView(userName);
   setClockInUI(!!clockedIn, clockInTime || null);
+
+  // Sync live state from Firestore
+  const validToken = await getValidToken();
+  if (validToken) {
+    await syncAttendanceFromFirestore(userId, validToken);
+    loadPendingActivity(userId, validToken);
+  }
 }
 
 document.addEventListener('DOMContentLoaded', init);

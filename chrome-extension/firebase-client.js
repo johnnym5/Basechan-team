@@ -22,14 +22,12 @@ const GOOGLE_WEB_CLIENT_ID = '400303522581-loqp1b59e6v111jujf763mrmoed62gts.apps
  */
 export async function launchGoogleAuth() {
   const redirectUri = `https://${chrome.runtime.id}.chromiumapp.org/`;
-  const nonce = Math.random().toString(36).substring(2);
   const authUrl =
     `https://accounts.google.com/o/oauth2/auth` +
     `?client_id=${encodeURIComponent(GOOGLE_WEB_CLIENT_ID)}` +
     `&response_type=token` +
     `&redirect_uri=${encodeURIComponent(redirectUri)}` +
-    `&scope=${encodeURIComponent('openid email profile')}` +
-    `&nonce=${nonce}`;
+    `&scope=${encodeURIComponent('openid email profile')}`;
 
   return new Promise((resolve, reject) => {
     chrome.identity.launchWebAuthFlow(
@@ -158,8 +156,8 @@ export async function getDoc(collectionPath, docId, idToken) {
   return { id: docId, ...fromFirestoreDoc(data.fields || {}) };
 }
 
-/** QUERY a collection with simple equality filters */
-export async function queryDocs(collection, filters, idToken) {
+/** QUERY a collection with simple filters (no composite index required) */
+export async function queryDocs(collection, filters, idToken, limit = 20) {
   const structuredQuery = {
     from: [{ collectionId: collection.split('/').pop() }],
     where: filters.length === 1
@@ -170,8 +168,7 @@ export async function queryDocs(collection, filters, idToken) {
             filters: filters.map(buildFieldFilter)
           }
         },
-    orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
-    limit: 1
+    limit
   };
 
   const parentPath = collection.split('/').slice(0, -1).join('/');
