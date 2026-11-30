@@ -99,7 +99,37 @@ async function resolveOrgId(uid, idToken) {
 
 let elapsedTimer = null;
 
+function updateBriefProgress(clockedIn, clockInTime) {
+  const lbl  = $('brief-status-lbl');
+  const left = $('brief-hrs-left');
+  const fill = $('brief-progress-fill');
+  const btn  = $('brief-action-btn');
+  if (!lbl || !left || !fill || !btn) return;
+
+  if (clockedIn && clockInTime) {
+    const start = new Date(clockInTime);
+    const end   = new Date(start);
+    end.setHours(17, 0, 0, 0);
+    const totalMs = Math.max(1, end - start);
+    const elapsedMs = Math.max(0, Date.now() - start);
+    const pct = Math.min(100, Math.round((elapsedMs / totalMs) * 100));
+
+    lbl.textContent  = `Clocked in (${formatTime(start)})`;
+    left.textContent = `${hrsUntilFive()} left`;
+    fill.style.width = `${pct}%`;
+    btn.className    = 'btn btn-clock-out';
+    btn.textContent  = '↙ CLOCK OUT';
+  } else {
+    lbl.textContent  = 'Not Clocked In';
+    left.textContent = isLateNow() ? 'Late (> 09:15)' : 'Shift: 09:00–17:00';
+    fill.style.width = '0%';
+    btn.className    = 'btn btn-clock-in';
+    btn.textContent  = '↗ CLOCK IN';
+  }
+}
+
 function setClockInUI(clockedIn, clockInTime) {
+  updateBriefProgress(clockedIn, clockInTime);
   const badge     = $('status-badge');
   const statusTxt = $('status-text');
   const btnIn     = $('btn-clock-in');
@@ -475,12 +505,16 @@ function showMainView(name) {
 
 function applyRoleUI(isAdmin) {
   if (isAdmin) {
+    $('brief-staff').classList.add('hidden');
+    $('brief-admin').classList.remove('hidden');
     $('clock-in-section').classList.add('hidden');
     $('eod-section').style.display = 'none';
     $('admin-team-section').classList.remove('hidden');
     $('admin-insight-controls').classList.remove('hidden');
     $('tab-btn-main').textContent = 'Team';
   } else {
+    $('brief-staff').classList.remove('hidden');
+    $('brief-admin').classList.add('hidden');
     $('clock-in-section').classList.remove('hidden');
     $('admin-team-section').classList.add('hidden');
     $('admin-insight-controls').classList.add('hidden');
@@ -610,6 +644,9 @@ async function loadAdminTeamAttendance(orgId, idToken) {
     $('admin-present-count').textContent = present.length;
     $('admin-absent-count').textContent = absent.length;
     $('admin-late-count').textContent = lateCount;
+    $('brief-adm-present').textContent = present.length;
+    $('brief-adm-absent').textContent = absent.length;
+    $('brief-adm-late').textContent = lateCount;
 
     $('admin-present-list').innerHTML = present.length
       ? present.map(p =>
@@ -671,6 +708,24 @@ async function init() {
   $('btn-clock-in').addEventListener('click', handleClockIn);
   $('btn-clock-out').addEventListener('click', handleClockOutRequest);
   $('btn-eod').addEventListener('click', handleEodSubmit);
+
+  $('btn-view-more').addEventListener('click', () => {
+    const panel = $('more-panel');
+    const isHidden = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden');
+    $('btn-view-more').textContent = isHidden ? 'View Less ▴' : 'View More ▾';
+  });
+
+  $('brief-action-btn').addEventListener('click', async () => {
+    const { clockedIn } = await chrome.storage.local.get(['clockedIn']);
+    if (clockedIn) {
+      $('more-panel').classList.remove('hidden');
+      $('btn-view-more').textContent = 'View Less ▴';
+      handleClockOutRequest();
+    } else {
+      handleClockIn();
+    }
+  });
 
   // Show late-reason box if already past 09:15
   if (isLateNow()) {

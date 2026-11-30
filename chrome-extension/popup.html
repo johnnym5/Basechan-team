@@ -23,9 +23,9 @@
     }
 
     body {
-      width: 360px;
-      min-height: 480px;
-      max-height: 600px;
+      width: 320px;
+      min-height: auto;
+      max-height: 580px;
       overflow-y: auto;
       background: var(--bg);
       color: var(--text);
@@ -252,6 +252,27 @@
       background: var(--bg2); border: 1px solid var(--border);
       border-radius: 8px; padding: 12px; font-size: 12px; line-height: 1.5; color: var(--text);
     }
+
+    /* ── Compact brief card & progress bar ── */
+    .brief-card { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+    .progress-wrap { margin-bottom: 10px; }
+    .progress-top { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 5px; }
+    .progress-top .lbl { color: var(--muted); font-weight: 600; }
+    .progress-top .val { color: var(--accent); font-weight: 700; }
+    .progress-track {
+      width: 100%; height: 7px; background: var(--bg3); border-radius: 99px; overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--green));
+      border-radius: 99px; transition: width .3s ease;
+    }
+    .btn-view-more {
+      width: 100%; background: var(--bg2); border: none; border-top: 1px solid var(--border);
+      color: var(--muted); padding: 8px 14px; font-size: 11px; font-weight: 700;
+      letter-spacing: .4px; cursor: pointer; display: flex; align-items: center;
+      justify-content: center; gap: 6px; transition: color .15s, background .15s;
+    }
+    .btn-view-more:hover { color: var(--accent); background: var(--bg3); }
   </style>
 </head>
 <body>
@@ -293,16 +314,46 @@
 <div id="main-view" class="hidden">
 
   <!-- Header -->
-  <div class="header">
+  <div class="header" style="padding:10px 14px;">
     <div class="logo">
-      <div class="logo-dot">B</div>
+      <div class="logo-dot" style="width:24px;height:24px;font-size:12px;">B</div>
       <div>
-        <div class="header h1" style="font-size:13px;font-weight:700;color:#d4af37;letter-spacing:.5px;">BASECHAN</div>
+        <div class="header h1" style="font-size:12px;font-weight:700;color:#d4af37;letter-spacing:.5px;">BASECHAN</div>
         <div class="sub" id="user-name-display">Loading…</div>
       </div>
     </div>
     <button class="btn-signout" id="btn-signout">Sign Out</button>
   </div>
+
+  <!-- BRIEF VIEW (always visible, compact) -->
+  <div class="brief-card" id="brief-card">
+    <!-- Staff brief: progress bar + single Clock In/Out button -->
+    <div id="brief-staff">
+      <div class="progress-wrap">
+        <div class="progress-top">
+          <span class="lbl" id="brief-status-lbl">Not Clocked In</span>
+          <span class="val" id="brief-hrs-left">—</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="brief-progress-fill"></div>
+        </div>
+      </div>
+      <button class="btn btn-clock-in" id="brief-action-btn" style="width:100%;padding:9px 0;font-size:12px;">↗ CLOCK IN</button>
+    </div>
+
+    <!-- Admin brief: quick today count -->
+    <div id="brief-admin" class="hidden" style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+      <span style="color:var(--green);font-weight:700;">Present: <span id="brief-adm-present">0</span></span>
+      <span style="color:var(--red);font-weight:700;">Absent: <span id="brief-adm-absent">0</span></span>
+      <span style="color:var(--accent);font-weight:700;">Late: <span id="brief-adm-late">0</span></span>
+    </div>
+  </div>
+
+  <!-- Drop-down toggle -->
+  <button class="btn-view-more" id="btn-view-more">View More ▾</button>
+
+  <!-- EXPANDABLE PANEL (hidden by default) -->
+  <div id="more-panel" class="hidden">
 
   <!-- Tabs -->
   <div class="tabs">
@@ -441,7 +492,8 @@
         <span class="activity-open">↗</span>
       </a>
     </div>
-  </div>
+  </div><!-- /#tab-insights -->
+  </div><!-- /#more-panel -->
 
   <div id="main-alert" class="alert hidden" style="margin:12px 16px;"></div>
 </div>
