@@ -50,8 +50,12 @@ export function BottomNavBar() {
     const wasActive = isActive(item.dialog || '');
     uiEmitter.emit('close-all-dialogs');
     
-    if (item.href === '/') {
-        window.location.href = '/';
+    if (item.href) {
+        if (item.href === '/') {
+            window.location.href = '/';
+        } else {
+            router.push(item.href);
+        }
         return;
     }
 
@@ -116,10 +120,10 @@ export function BottomNavBar() {
                             <SheetDescription className="text-[10px] font-black uppercase tracking-[0.2em] opacity-50">Select a section</SheetDescription>
                         </SheetHeader>
                         
-                        <ScrollArea className="flex-1 px-6">
-                            <div className="grid grid-cols-3 gap-4 pb-4">
+                        <ScrollArea className="flex-1 min-h-0 px-5">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pb-4">
                                 {mainNavItems.map((item, idx) => {
-                                    if ('isSeparator' in item) return <div key={idx} className="col-span-3 h-px bg-border my-2" />;
+                                    if ('isSeparator' in item) return <div key={idx} className="col-span-2 sm:col-span-3 h-px bg-border my-1.5" />;
                                     if ('permission' in item && !permissions[item.permission as keyof typeof permissions]) return null;
 
                                     const ActiveIcon = item.icon;
@@ -130,14 +134,14 @@ export function BottomNavBar() {
                                             key={idx}
                                             onClick={() => handleNav(item)}
                                             className={cn(
-                                                "flex flex-col items-center justify-center min-h-[44px] min-w-[44px] gap-3 p-4 rounded-3xl border transition-all active:scale-95 group",
+                                                "flex flex-col items-center justify-center min-h-[76px] gap-2 p-3 rounded-2xl border transition-all active:scale-95 group",
                                                 isItemActive 
                                                     ? "bg-primary border-primary text-primary-foreground shadow-xl shadow-primary/20"
                                                     : "bg-background/40 border-border text-muted-foreground hover:bg-muted"
                                             )}
                                         >
                                             <ActiveIcon className={cn("h-6 w-6 transition-transform group-hover:scale-110", isItemActive ? "text-primary-foreground" : "text-primary")} />
-                                            <span className="text-[9px] font-black uppercase tracking-tight text-center leading-tight">
+                                            <span className="text-[10px] font-black uppercase tracking-tight text-center leading-tight">
                                                 {item.label}
                                             </span>
                                         </button>
