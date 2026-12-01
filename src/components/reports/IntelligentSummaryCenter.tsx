@@ -536,11 +536,11 @@ function PersonnelIntelligenceHub({
                                     </div>
 
                                     {!intel.isTeam && intelItems.length === 1 && (
-                                        <div className="mt-auto pt-3 border-t border-white/5 flex items-center justify-between">
-                                            <Button variant="ghost" size="sm" className="text-[9px] font-black uppercase tracking-widest text-emerald-400 hover:bg-emerald-500/10 gap-1.5" onClick={() => router.push('/reports')}>
+                                        <div className="mt-auto pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-2">
+                                            <Button variant="ghost" size="sm" className="text-[9px] font-black uppercase tracking-widest text-emerald-400 hover:bg-emerald-500/10 gap-1.5 min-h-[36px]" onClick={() => router.push('/reports')}>
                                               View in Team Insights <ChevronRight className="w-3 h-3" />
                                             </Button>
-                                            <Button variant="ghost" size="sm" className="text-[9px] font-black uppercase tracking-widest text-primary hover:bg-primary/10 gap-1.5" onClick={() => router.push(`/staff/profile?id=${(intel.staff as any).id}`)}>
+                                            <Button variant="ghost" size="sm" className="text-[9px] font-black uppercase tracking-widest text-primary hover:bg-primary/10 gap-1.5 min-h-[36px]" onClick={() => router.push(`/staff/profile?id=${(intel.staff as any).id}`)}>
                                               View Full Profile <ChevronRight className="w-3 h-3" />
                                             </Button>
                                         </div>

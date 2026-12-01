@@ -371,8 +371,8 @@ export function MainAppLayout({ children }: { children: React.ReactNode }) {
               systemConfig={config || null}
               isVertical={false}
           />
-          <main className="flex-1 min-h-0 w-full overflow-y-auto overscroll-y-contain p-4 md:p-6 lg:p-8 max-w-[1600px] mx-auto custom-scrollbar">
-              <div className="flex flex-col gap-6 w-full">
+          <main className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden overscroll-y-contain px-3 pt-3 pb-28 md:p-6 lg:p-8 max-w-[1600px] mx-auto custom-scrollbar">
+              <div className="flex flex-col gap-4 md:gap-6 w-full min-w-0">
                 {children}
               </div>
           </main>

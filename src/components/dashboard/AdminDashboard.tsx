@@ -162,16 +162,16 @@ export function AdminDashboard({ userProfile, permissions, systemConfig }: Admin
       {/* DASHBOARD TAB SWITCHER */}
       <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as any)} className="w-full">
         <div className="flex items-center justify-between border-b border-white/10 pb-4 mb-6">
-          <TabsList className="bg-black/40 border border-white/10 p-1.5 rounded-2xl">
+          <TabsList className="bg-black/40 border border-white/10 p-1 sm:p-1.5 rounded-2xl w-full sm:w-auto grid grid-cols-2 sm:inline-flex">
             <TabsTrigger
               value="overview"
-              className="data-[state=active]:bg-primary data-[state=active]:text-white rounded-xl text-xs font-black uppercase tracking-wider px-6 py-2.5 transition-all"
+              className="data-[state=active]:bg-primary data-[state=active]:text-white rounded-xl text-[10px] sm:text-xs font-black uppercase tracking-wider px-3 sm:px-6 py-2 sm:py-2.5 transition-all truncate"
             >
               Overview
             </TabsTrigger>
             <TabsTrigger
               value="calendar"
-              className="data-[state=active]:bg-primary data-[state=active]:text-white rounded-xl text-xs font-black uppercase tracking-wider px-6 py-2.5 transition-all"
+              className="data-[state=active]:bg-primary data-[state=active]:text-white rounded-xl text-[10px] sm:text-xs font-black uppercase tracking-wider px-3 sm:px-6 py-2 sm:py-2.5 transition-all truncate"
             >
               Operational Calendar & Attendance
             </TabsTrigger>
