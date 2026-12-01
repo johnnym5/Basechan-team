@@ -51,11 +51,7 @@ export function BottomNavBar() {
     uiEmitter.emit('close-all-dialogs');
     
     if (item.href) {
-        if (item.href === '/') {
-            window.location.href = '/';
-        } else {
-            router.push(item.href);
-        }
+        window.location.href = item.href;
         return;
     }
 
